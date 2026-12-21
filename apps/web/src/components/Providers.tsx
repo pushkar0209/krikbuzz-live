@@ -29,8 +29,19 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [isOffline, setIsOffline] = useState(false);
 
   useEffect(() => {
+    setIsOffline(typeof navigator !== "undefined" ? !navigator.onLine : false);
+    const onOnline = () => setIsOffline(false);
+    const onOffline = () => setIsOffline(true);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+
     const savedTheme = localStorage.getItem("kb_theme");
     if (savedTheme === "light" || savedTheme === "dark") {
       setTheme(savedTheme);
@@ -52,6 +63,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
         setAccessToken(null);
       })
       .finally(() => setLoading(false));
+
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
   }, []);
 
   const toggleTheme = useCallback(() => {
@@ -88,6 +104,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
     <AuthContext.Provider
       value={{ user, accessToken, loading, theme, toggleTheme, setSession, logout }}
     >
+      {isOffline && (
+        <div className="bg-amber-500/20 border-b border-amber-500/40 px-4 py-2 text-center text-xs font-medium text-amber-300">
+          Offline Mode — Showing cached application shell and last-known scorecard data.
+        </div>
+      )}
       {children}
     </AuthContext.Provider>
   );

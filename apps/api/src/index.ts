@@ -1,26 +1,25 @@
 import http from "node:http";
-import { WebSocketServer } from "ws";
 import { createApp } from "./app.js";
 import { env } from "./config/env.js";
 import { logger } from "./config/logger.js";
 import { initRedis } from "./config/redis.js";
+import { initEventBus } from "./services/eventBus.js";
+import { attachWebSocketServer } from "./websocket/wsServer.js";
+import { ensureDemoMatchExists, startDemoSimulatorLoop } from "./services/demoSimulator.js";
 
 async function bootstrap() {
   await initRedis();
+  await initEventBus();
+  await ensureDemoMatchExists();
+
   const app = createApp();
   const server = http.createServer(app);
 
-  // Initialize mandatory /ws endpoint for realtime match events
-  const wss = new WebSocketServer({ server, path: "/ws" });
-  wss.on("connection", (ws) => {
-    ws.send(
-      JSON.stringify({
-        type: "CONNECTED",
-        service: "krikbuzz-live-ws",
-        timestamp: new Date().toISOString(),
-      })
-    );
-  });
+  attachWebSocketServer(server);
+
+  if (process.env.SIMULATOR_IN_API !== "false") {
+    await startDemoSimulatorLoop();
+  }
 
   server.listen(env.PORT, () => {
     logger.info({ port: env.PORT }, "Krikbuzz Live API listening");

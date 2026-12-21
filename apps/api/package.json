@@ -11,6 +11,7 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
+    "@krikbuzz/cricket-engine": "*",
     "@krikbuzz/db": "*",
     "@krikbuzz/shared": "*",
     "adm-zip": "^0.5.16",

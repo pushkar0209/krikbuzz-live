@@ -1,0 +1,58 @@
+name: Krikbuzz Live CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: krikbuzz
+          POSTGRES_PASSWORD: krikbuzz_dev_password
+          POSTGRES_DB: krikbuzz_live
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+
+    env:
+      DATABASE_URL: postgresql://krikbuzz:krikbuzz_dev_password@localhost:5433/krikbuzz_live?schema=public
+      REDIS_URL: redis://localhost:6379
+      JWT_SECRET: ci-test-jwt-secret-key-2026-32-chars-min
+      JWT_REFRESH_SECRET: ci-test-refresh-secret-key-2026-32-chars
+      NODE_ENV: test
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - run: npm ci
+      - run: npm run db:generate
+      - run: npx prisma db push --schema=packages/db/prisma/schema.prisma --accept-data-loss
+      - run: npx tsx packages/db/prisma/seed.ts
+      - run: npm run build --workspace=packages/shared
+      - run: npm run build --workspace=packages/db
+      - run: npm run build --workspace=packages/cricket-engine
+      - run: npm run test --workspace=packages/cricket-engine
+      - run: npm run lint --workspace=apps/api
+      - run: npm run build --workspace=apps/api
+      - run: npm run test --workspace=apps/api
+      - run: npm run build --workspace=apps/worker
+      - run: npm run lint --workspace=apps/web
+      - run: npm run build --workspace=apps/web

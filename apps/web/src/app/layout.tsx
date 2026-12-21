@@ -6,9 +6,10 @@ import { Providers } from "@/components/Providers";
 const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Krikbuzz Live — Real Cricket Data, AI Intelligence & Realtime Fan Experience",
+  title: "Krikbuzz Live — Every Ball. Every Fan. Every Moment. Live.",
   description:
-    "Production cricket intelligence platform powered by verified Cricsheet historical data, live match telemetry, and fan communities.",
+    "AI-powered real-time cricket intelligence and fan engagement platform powered by verified Cricsheet data.",
+  manifest: "/manifest.webmanifest",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

@@ -55,10 +55,16 @@ export function Navbar() {
   }, [query]);
 
   const navLinks = [
-    { href: "/", label: "Matches" },
+    { href: "/", label: "Home" },
+    { href: "/matches/live", label: "Live" },
+    { href: "/matches", label: "Matches" },
+    { href: "/competitions", label: "Competitions" },
+    { href: "/arena", label: "Arena" },
+    { href: "/leaderboard", label: "Leaderboard" },
+    { href: "/ai", label: "AI Studio" },
     { href: "/teams", label: "Teams" },
     { href: "/players", label: "Players" },
-    { href: "/data-quality", label: "Data Quality" },
+    ...(user?.role === "ADMIN" ? [{ href: "/admin", label: "Admin" }] : []),
   ];
 
   return (

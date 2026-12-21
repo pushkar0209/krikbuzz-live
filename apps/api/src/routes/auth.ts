@@ -26,9 +26,18 @@ const registerSchema = z.object({
   displayName: z.string().min(2).max(50).trim(),
 });
 
+const signupSchema = z.object({
+  email: z.string().email().toLowerCase().trim(),
+  password: z.string().min(8).max(128),
+  name: z.string().min(2).max(50).trim(),
+});
+
 const loginSchema = z.object({
-  emailOrUsername: z.string().min(1).trim(),
+  email: z.string().email().toLowerCase().trim().optional(),
+  emailOrUsername: z.string().min(1).trim().optional(),
   password: z.string().min(1),
+}).refine((d) => Boolean(d.email || d.emailOrUsername), {
+  message: "email or emailOrUsername is required",
 });
 
 const refreshSchema = z.object({
@@ -112,7 +121,50 @@ router.post("/register", async (req, res, next) => {
     });
 
     const tokens = await issueSessionTokens(user);
-    res.status(201).json({ user, ...tokens });
+    res.status(201).json({ token: tokens.accessToken, user, ...tokens });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/signup", async (req, res, next) => {
+  try {
+    const input = signupSchema.parse(req.body);
+    const existing = await prisma.user.findUnique({ where: { email: input.email } });
+    if (existing) {
+      throw new AppError(409, "USER_EXISTS", "An account with this email already exists");
+    }
+
+    const baseUsername = input.email.split("@")[0].replace(/[^a-zA-Z0-9_]/g, "_").slice(0, 18) || "fan";
+    const username = `${baseUsername}_${Math.random().toString(36).slice(2, 6)}`.toLowerCase();
+    const passwordHash = await bcrypt.hash(input.password, 12);
+
+    const user = await prisma.user.create({
+      data: {
+        email: input.email,
+        username,
+        displayName: input.name,
+        role: "FAN", // Public registration never permits admin assignment
+        passwordHash,
+        preferences: { create: {} },
+      },
+      select: {
+        id: true,
+        email: true,
+        username: true,
+        displayName: true,
+        role: true,
+        reputation: true,
+        createdAt: true,
+      },
+    });
+
+    await prisma.analyticsEvent.create({
+      data: { userId: user.id, eventName: "registration" },
+    });
+
+    const tokens = await issueSessionTokens(user);
+    res.status(201).json({ token: tokens.accessToken, user, ...tokens });
   } catch (err) {
     next(err);
   }
@@ -121,7 +173,7 @@ router.post("/register", async (req, res, next) => {
 router.post("/login", async (req, res, next) => {
   try {
     const input = loginSchema.parse(req.body);
-    const identifier = input.emailOrUsername.toLowerCase();
+    const identifier = (input.email || input.emailOrUsername || "").toLowerCase();
 
     const user = await prisma.user.findFirst({
       where: {
@@ -147,6 +199,7 @@ router.post("/login", async (req, res, next) => {
 
     const tokens = await issueSessionTokens(user);
     res.json({
+      token: tokens.accessToken,
       user: {
         id: user.id,
         email: user.email,
