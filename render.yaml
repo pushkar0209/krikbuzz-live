@@ -3,7 +3,7 @@ services:
     name: krikbuzz-live-api
     runtime: docker
     dockerfilePath: ./Dockerfile.api
-    plan: starter
+    plan: free
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
@@ -26,16 +26,3 @@ services:
         sync: false
       - key: SIMULATOR_ENABLED
         value: "true"
-
-  - type: worker
-    name: krikbuzz-live-worker
-    runtime: docker
-    dockerfilePath: ./Dockerfile.worker
-    plan: starter
-    envVars:
-      - key: NODE_ENV
-        value: production
-      - key: DATABASE_URL
-        sync: false
-      - key: REDIS_URL
-        sync: false

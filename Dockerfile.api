@@ -13,4 +13,4 @@ RUN npx prisma generate --schema=packages/db/prisma/schema.prisma
 RUN npm run build --workspace=packages/shared && npm run build --workspace=packages/db && npm run build --workspace=packages/cricket-engine && npm run build --workspace=apps/api
 
 EXPOSE 4000
-CMD ["node", "apps/api/dist/index.js"]
+CMD ["sh", "-c", "npx prisma db push --schema=packages/db/prisma/schema.prisma --accept-data-loss && npx tsx packages/db/prisma/seed.ts && node apps/api/dist/index.js"]
