@@ -27,6 +27,9 @@ export function MobileBottomNav() {
           const active =
             item.href === "/"
               ? pathname === "/"
+              : item.href === "/matches"
+              ? pathname === "/matches" ||
+                (pathname.startsWith("/matches/") && !pathname.startsWith("/matches/live"))
               : pathname.startsWith(item.href);
           return (
             <Link

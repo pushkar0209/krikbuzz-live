@@ -106,16 +106,21 @@ export function Navbar() {
               </div>
             </Link>
 
-            <nav aria-label="Primary navigation" className="hidden lg:flex items-center gap-1">
+            <nav aria-label="Primary navigation" className="hidden lg:flex items-center gap-0.5 shrink-0">
               {primaryLinks.map((link) => {
                 const active =
-                  link.href === "/" ? pathname === "/" : pathname.startsWith(link.href);
+                  link.href === "/"
+                    ? pathname === "/"
+                    : link.href === "/matches"
+                    ? pathname === "/matches" ||
+                      (pathname.startsWith("/matches/") && !pathname.startsWith("/matches/live"))
+                    : pathname.startsWith(link.href);
                 return (
                   <Link
                     key={link.href}
                     href={link.href}
                     className={cn(
-                      "inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors",
+                      "inline-flex shrink-0 items-center gap-1 rounded-xl px-2 py-1.5 text-xs font-semibold transition-colors",
                       active
                         ? "bg-[var(--surface-elevated)] text-[var(--accent)]"
                         : "text-[var(--text-muted)] hover:bg-[var(--surface-elevated)]/60 hover:text-[var(--text)]"
@@ -144,7 +149,7 @@ export function Navbar() {
 
           <div className="flex items-center gap-2 shrink-0">
             {/* Search */}
-            <div ref={searchRef} className="relative hidden sm:block w-48 xl:w-64">
+            <div ref={searchRef} className="relative hidden xl:block w-52">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
               <input
                 type="search"
