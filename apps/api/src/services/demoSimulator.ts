@@ -52,16 +52,19 @@ function pickOutcome(deterministic: boolean, seq: number) {
   return { batterRuns: 0, wides: 0, noballs: 0, byes: 0, legbyes: 0, isWicket: true, wicketKind: "bowled" };
 }
 
-export async function ensureDemoMatchExists(): Promise<void> {
-  const existing = await prisma.match.findUnique({ where: { id: DEMO_MATCH_ID } });
+export async function ensureDemoMatchExists(
+  matchId = DEMO_MATCH_ID,
+  customCompName = "Krikbuzz Live Showcase T20"
+): Promise<void> {
+  const existing = await prisma.match.findUnique({ where: { id: matchId } });
   if (existing) {
-    const simState = await prisma.simulatorState.findUnique({ where: { matchId: DEMO_MATCH_ID } });
+    const simState = await prisma.simulatorState.findUnique({ where: { matchId } });
     if (!simState) {
       const playersA = await prisma.player.findMany({ take: 11, orderBy: { name: "asc" } });
       const playersB = await prisma.player.findMany({ skip: 11, take: 11, orderBy: { name: "asc" } });
       await prisma.simulatorState.create({
         data: {
-          matchId: DEMO_MATCH_ID,
+          matchId,
           isRunning: true,
           isPaused: false,
           isDeterministic: env.SIMULATOR_DETERMINISTIC === "true",
@@ -89,10 +92,12 @@ export async function ensureDemoMatchExists(): Promise<void> {
   // Pick 2 real teams & competition or create fallback demo ones
   let comp = await prisma.competition.findFirst({ where: { key: "ipl" } });
   if (!comp) {
-    comp = await prisma.competition.create({
-      data: {
+    comp = await prisma.competition.upsert({
+      where: { key: "krikbuzz_demo" },
+      update: {},
+      create: {
         key: "krikbuzz_demo",
-        name: "Krikbuzz Live Showcase T20",
+        name: customCompName,
         shortName: "KBL T20",
         format: "T20",
         gender: "male",
@@ -100,16 +105,31 @@ export async function ensureDemoMatchExists(): Promise<void> {
     });
   }
 
-  const teams = await prisma.team.findMany({ take: 2, orderBy: { name: "asc" } });
+  const teams = await prisma.team.findMany({ take: 4, orderBy: { name: "asc" } });
+  const isSecond = matchId !== DEMO_MATCH_ID;
   const teamA =
-    teams[0] ??
-    (await prisma.team.create({
-      data: { name: "Mumbai Strikers", shortName: "MS", slug: "mumbai-strikers", teamType: "club" },
+    (isSecond ? teams[2] : teams[0]) ??
+    (await prisma.team.upsert({
+      where: { name: isSecond ? "Chennai Super Demo" : "Mumbai Strikers" },
+      update: {},
+      create: {
+        name: isSecond ? "Chennai Super Demo" : "Mumbai Strikers",
+        shortName: isSecond ? "CSD" : "MS",
+        slug: isSecond ? "chennai-super-demo" : "mumbai-strikers",
+        teamType: "club",
+      },
     }));
   const teamB =
-    teams[1] ??
-    (await prisma.team.create({
-      data: { name: "Royal Challengers Demo", shortName: "RCD", slug: "rc-demo", teamType: "club" },
+    (isSecond ? teams[3] : teams[1]) ??
+    (await prisma.team.upsert({
+      where: { name: isSecond ? "Kolkata Knights Demo" : "Royal Challengers Demo" },
+      update: {},
+      create: {
+        name: isSecond ? "Kolkata Knights Demo" : "Royal Challengers Demo",
+        shortName: isSecond ? "KKD" : "RCD",
+        slug: isSecond ? "kolkata-knights-demo" : "rc-demo",
+        teamType: "club",
+      },
     }));
 
   const venue =
@@ -138,11 +158,13 @@ export async function ensureDemoMatchExists(): Promise<void> {
     }
   }
 
+  const sourceMatchId = matchId === DEMO_MATCH_ID ? DEMO_SOURCE_ID : `${DEMO_SOURCE_ID}-${matchId}`;
+
   await prisma.$transaction(async (tx) => {
     await tx.match.create({
       data: {
-        id: DEMO_MATCH_ID,
-        sourceMatchId: DEMO_SOURCE_ID,
+        id: matchId,
+        sourceMatchId,
         competitionId: comp.id,
         venueId: venue.id,
         teamAId: teamA.id,
@@ -161,7 +183,7 @@ export async function ensureDemoMatchExists(): Promise<void> {
 
     await tx.innings.create({
       data: {
-        matchId: DEMO_MATCH_ID,
+        matchId,
         inningsNumber: 1,
         battingTeamId: teamA.id,
       },
@@ -169,7 +191,7 @@ export async function ensureDemoMatchExists(): Promise<void> {
 
     await tx.simulatorState.create({
       data: {
-        matchId: DEMO_MATCH_ID,
+        matchId,
         isRunning: true,
         isPaused: false,
         isDeterministic: env.SIMULATOR_DETERMINISTIC === "true",
@@ -192,15 +214,15 @@ export async function ensureDemoMatchExists(): Promise<void> {
     });
   });
 
-  logger.info("Created always-live demo match (id='demo')");
+  logger.info({ matchId }, "Created always-live demo match");
 }
 
-export async function resetDemoMatch(): Promise<void> {
-  await ensureDemoMatchExists();
-  const match = await prisma.match.findUnique({ where: { id: DEMO_MATCH_ID } });
+export async function resetDemoMatch(matchId = DEMO_MATCH_ID): Promise<void> {
+  await ensureDemoMatchExists(matchId);
+  const match = await prisma.match.findUnique({ where: { id: matchId } });
   if (!match) return;
 
-  const existingSim = await prisma.simulatorState.findUnique({ where: { matchId: DEMO_MATCH_ID } });
+  const existingSim = await prisma.simulatorState.findUnique({ where: { matchId } });
   const prevRuntime = (existingSim?.stateJson as unknown as DemoRuntimeState | null) ?? null;
 
   const playersA =
@@ -213,20 +235,20 @@ export async function resetDemoMatch(): Promise<void> {
       : (await prisma.player.findMany({ skip: 11, take: 11, orderBy: { name: "asc" } })).map((p) => p.id);
 
   await prisma.$transaction(async (tx) => {
-    await tx.aICommentary.deleteMany({ where: { matchId: DEMO_MATCH_ID } });
-    await tx.delivery.deleteMany({ where: { matchId: DEMO_MATCH_ID } });
-    await tx.innings.deleteMany({ where: { matchId: DEMO_MATCH_ID } });
-    await tx.predictionResult.deleteMany({ where: { matchId: DEMO_MATCH_ID } });
-    await tx.prediction.deleteMany({ where: { matchId: DEMO_MATCH_ID } });
+    await tx.aICommentary.deleteMany({ where: { matchId } });
+    await tx.delivery.deleteMany({ where: { matchId } });
+    await tx.innings.deleteMany({ where: { matchId } });
+    await tx.predictionResult.deleteMany({ where: { matchId } });
+    await tx.prediction.deleteMany({ where: { matchId } });
     await tx.match.update({
-      where: { id: DEMO_MATCH_ID },
+      where: { id: matchId },
       data: { status: "LIVE", isComplete: false, winnerTeamId: null, outcomeText: null },
     });
     await tx.innings.create({
-      data: { matchId: DEMO_MATCH_ID, inningsNumber: 1, battingTeamId: match.teamAId },
+      data: { matchId, inningsNumber: 1, battingTeamId: match.teamAId },
     });
     await tx.simulatorState.update({
-      where: { matchId: DEMO_MATCH_ID },
+      where: { matchId },
       data: {
         currentInnings: 1,
         currentOver: 0,
@@ -249,7 +271,7 @@ export async function resetDemoMatch(): Promise<void> {
 
   await publishMatchEvent({
     type: "match_status",
-    matchId: DEMO_MATCH_ID,
+    matchId,
     data: { status: "LIVE", reset: true },
   });
 }
@@ -337,7 +359,7 @@ export async function simulateSingleBall(matchId = DEMO_MATCH_ID): Promise<{
 
     // If match completed, reset for always-live demo cycle
     if (match.status === "COMPLETED") {
-      await resetDemoMatch();
+      await resetDemoMatch(matchId);
       return null;
     }
 
@@ -687,9 +709,11 @@ export async function startDemoSimulatorLoop(): Promise<void> {
   if (simulatorTimer) clearInterval(simulatorTimer);
   simulatorTimer = setInterval(async () => {
     try {
-      const state = await prisma.simulatorState.findUnique({ where: { matchId: DEMO_MATCH_ID } });
-      if (!state || state.isPaused || !state.isRunning) return;
-      await simulateSingleBall(DEMO_MATCH_ID);
+      for (const id of [DEMO_MATCH_ID, "demo-2"]) {
+        const state = await prisma.simulatorState.findUnique({ where: { matchId: id } });
+        if (!state || state.isPaused || !state.isRunning) continue;
+        await simulateSingleBall(id);
+      }
     } catch (err) {
       logger.error({ err }, "Demo simulator tick failed");
     }

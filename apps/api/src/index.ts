@@ -6,6 +6,7 @@ import { initRedis } from "./config/redis.js";
 import { initEventBus } from "./services/eventBus.js";
 import { attachWebSocketServer } from "./websocket/wsServer.js";
 import { ensureDemoMatchExists, startDemoSimulatorLoop } from "./services/demoSimulator.js";
+import { bootstrapProductionDataIfEmpty } from "./services/bootstrapData.js";
 
 async function bootstrap() {
   await initRedis();
@@ -23,6 +24,7 @@ async function bootstrap() {
 
   server.listen(env.PORT, () => {
     logger.info({ port: env.PORT }, "Krikbuzz Live API listening");
+    void bootstrapProductionDataIfEmpty();
   });
 }
 
