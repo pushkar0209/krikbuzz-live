@@ -19,6 +19,14 @@ data/cricsheet/archives/
 data/cricsheet/extracted/
 data/pgdata/
 
+# Mobile build outputs
+*.apk
+*.ipa
+.gradle/
+apps/mobile/android/app/build/
+apps/mobile/android/build/
+apps/mobile/android/capacitor-cordova-android-plugins/build/
+
 # Logs & OS
 *.log
 npm-debug.log*
