@@ -1,0 +1,16 @@
+# Feature Inventory — KRIKBUZZ LIVE
+
+| Feature | Existing Status | Current UI | Required UI | Backend Dependency |
+|---|---|---|---|---|
+| Authentication | Implemented & Working | Basic forms at `/login`, `/signup`, `/register` | Redesigned auth cards with password toggle, Zod + RHF validation, loading/error states | `POST /api/auth/login`, `POST /api/auth/signup`, `GET /api/v1/auth/me` |
+| Homepage | Implemented & Working | Basic dashboard grid at `/` | Broadcast-grade Hero, live ticker, live/upcoming/completed cards, tournaments, players, leaderboard preview, AI insights | `/api/v1/matches`, `/api/v1/competitions`, `/api/v1/players`, `/api/v1/dataset/status`, `/api/v1/personalized/feed` |
+| Match Discovery | Implemented & Working | Basic filter pills at `/matches` | Live/Upcoming/Completed tabs, format, competition, search, pagination, empty/error states | `GET /api/matches` |
+| Live Match Centre | Implemented & Working | `MatchCentreView` at `/matches/live` & `/matches/[id]` | Broadcast scoreboard (CRR, RRR, target, partnership, FoW), over timeline, live WS indicator, innings switcher, Recharts over chart | `GET /api/v1/matches/:id`, `GET /api/matches/:id/balls`, `WS /ws?matchId=<id>&since=<seq>` |
+| Ball Commentary | Implemented & Working | Simple list in `MatchCentreView` | Chronological feed with distinct badges for dot, 1/2/3, 4, 6, Wicket, Extras + AI commentary | `WS /ws`, `GET /api/matches/:id/balls` |
+| Predictions | Implemented & Working | Number inputs at `/arena` & `Predictions` tab | Interactive over selector, `0-5`/`6-10`/`11+` cards, lock status, prediction history, points feedback | `POST /api/matches/:id/predictions`, `GET /api/matches/:id/predictions` |
+| Leaderboard | Implemented & Working | Plain table at `/leaderboard` | Podium top-3 + ranked table, global/match toggle, accuracy, current-user highlight | `GET /api/leaderboard/global`, `GET /api/matches/:id/leaderboard` |
+| Fan Chat | Implemented & Working | Basic input & list in `Chat` tab | Avatars/initials, timestamps, 422 moderation & 429 rate-limit banners, auto-scroll, report button | `GET/POST /api/matches/:id/chat`, `POST /api/matches/:id/chat/:msgId/report`, `WS /ws` |
+| AI Assistant | Implemented & Working | 3-card form at `/ai` & sidebar on match page | Chat-style Ask the Match with suggested questions, Recharts player comparison, rules tutor | `POST /api/matches/:id/ask`, `POST /api/ai/compare-players`, `POST /api/ai/rules-tutor` |
+| Players & Teams | Implemented & Working | Grid & detail pages at `/players/*`, `/teams/*`, `/competitions/*` | Unified cards, format filters, Recharts career visualizations, clear N/A vs 0 distinction | `/api/v1/players/*`, `/api/v1/teams/*`, `/api/competitions` |
+| Profile & Notifications | Implemented & Working | Basic `/profile`, `/onboarding`, `/notifications` | Unified profile/settings view, favorite teams/comps, theme, notification centre | `/api/v1/preferences`, `/api/notifications` |
+| Admin Dashboard | Implemented & Working (API complete, UI partial) | Simulator buttons + 7 count cards at `/admin` | Complete tabs: Simulator, Users & Roles, Moderation Reports, System/Redis/WS/AI Health, Audit Logs | `/api/admin/overview`, `/api/admin/users`, `/api/admin/reports`, `/api/admin/audit-logs`, `/api/matches/:id/simulate` |

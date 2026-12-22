@@ -1,21 +1,32 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useState } from "react";
 import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
+import { motion } from "framer-motion";
 import {
-  Search,
-  Trophy,
-  Activity,
-  Users,
-  Database,
   ArrowRight,
-  RefreshCw,
+  Radio,
   Sparkles,
-  ChevronLeft,
-  ChevronRight,
+  Target,
+  Trophy,
+  TrendingUp,
+  CalendarDays,
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
+import { MatchCard, type MatchCardData } from "@/components/match/MatchCard";
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  ErrorState,
+  LiveIndicator,
+  Skeleton,
+  StatTile,
+  TeamCrest,
+} from "@/components/ui/Primitives";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/components/Providers";
 
@@ -26,28 +37,6 @@ interface Competition {
   shortName: string;
   format: string;
   _count: { matches: number };
-}
-
-interface MatchItem {
-  id: string;
-  format: string;
-  status: string;
-  startDate: string;
-  outcomeText: string | null;
-  stage: string | null;
-  competition: { id: string; key: string; name: string; shortName: string };
-  venue: { id: string; name: string; city: string | null } | null;
-  teamA: { id: string; name: string; shortName: string };
-  teamB: { id: string; name: string; shortName: string };
-  winnerTeam: { id: string; name: string; shortName: string } | null;
-  innings: Array<{
-    id: string;
-    inningsNumber: number;
-    battingTeamId: string;
-    totalRuns: number;
-    totalWickets: number;
-    totalOvers: number;
-  }>;
 }
 
 interface PlayerLeader {
@@ -62,502 +51,416 @@ interface PlayerLeader {
   };
 }
 
-interface DatasetStatus {
-  totals: {
-    competitions: number;
-    matches: number;
-    teams: number;
-    players: number;
-    deliveries: number;
-  };
+interface LeaderRow {
+  rank: number;
+  userId: string;
+  displayName: string;
+  username: string;
+  points: number;
 }
 
 export default function HomePage() {
   const { user, accessToken } = useAuth();
-  const [competitions, setCompetitions] = useState<Competition[]>([]);
-  const [matches, setMatches] = useState<MatchItem[]>([]);
-  const [recommended, setRecommended] = useState<MatchItem[]>([]);
-  const [isPersonalized, setIsPersonalized] = useState(false);
-  const [topBatters, setTopBatters] = useState<PlayerLeader[]>([]);
-  const [topBowlers, setTopBowlers] = useState<PlayerLeader[]>([]);
-  const [datasetStatus, setDatasetStatus] = useState<DatasetStatus | null>(null);
+  const [format, setFormat] = useState("");
 
-  const [format, setFormat] = useState<string>("");
-  const [competition, setCompetition] = useState<string>("");
-  const [search, setSearch] = useState<string>("");
-  const [page, setPage] = useState<number>(1);
-  const [totalPages, setTotalPages] = useState<number>(1);
+  const liveQuery = useQuery({
+    queryKey: ["matches", "LIVE"],
+    queryFn: () => apiFetch<{ matches: MatchCardData[] }>("/api/matches?status=LIVE&limit=6"),
+    refetchInterval: 10_000,
+  });
 
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const upcomingQuery = useQuery({
+    queryKey: ["matches", "UPCOMING"],
+    queryFn: () => apiFetch<{ matches: MatchCardData[] }>("/api/matches?status=UPCOMING&limit=4"),
+  });
 
-  const loadDashboard = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const params = new URLSearchParams({ limit: "12", page: String(page) });
-      if (format) params.set("format", format);
-      if (competition) params.set("competition", competition);
-      if (search.trim()) params.set("q", search.trim());
+  const completedQuery = useQuery({
+    queryKey: ["matches", "COMPLETED", format],
+    queryFn: () =>
+      apiFetch<{ matches: MatchCardData[] }>(
+        `/api/matches?status=COMPLETED&limit=6${format ? `&format=${format}` : ""}`
+      ),
+  });
 
-      const leaderFormat = format || "T20";
+  const compsQuery = useQuery({
+    queryKey: ["competitions"],
+    queryFn: () => apiFetch<{ competitions: Competition[] }>("/api/competitions"),
+  });
 
-      const [compRes, matchRes, batRes, bowlRes, statusRes, feedRes] = await Promise.all([
-        apiFetch<{ competitions: Competition[] }>("/api/v1/competitions"),
-        apiFetch<{ matches: MatchItem[]; pagination: { totalPages: number } }>(
-          `/api/v1/matches?${params.toString()}`
-        ),
-        apiFetch<{ players: PlayerLeader[] }>(
-          `/api/v1/players?format=${leaderFormat}&sortBy=runs`
-        ),
-        apiFetch<{ players: PlayerLeader[] }>(
-          `/api/v1/players?format=${leaderFormat}&sortBy=wickets`
-        ),
-        apiFetch<DatasetStatus>("/api/v1/dataset/status"),
-        apiFetch<{ personalized: boolean; recommendedMatches: MatchItem[] }>(
-          "/api/v1/personalized/feed",
-          { token: accessToken }
-        ),
-      ]);
+  const playersQuery = useQuery({
+    queryKey: ["players", "top-runs"],
+    queryFn: () => apiFetch<{ players: PlayerLeader[] }>("/api/v1/players?format=T20&sortBy=runs"),
+  });
 
-      setCompetitions(compRes.competitions);
-      setMatches(matchRes.matches);
-      setTotalPages(Math.max(1, matchRes.pagination.totalPages));
-      setTopBatters(batRes.players.slice(0, 5));
-      setTopBowlers(bowlRes.players.slice(0, 5));
-      setDatasetStatus(statusRes);
-      setIsPersonalized(feedRes.personalized);
-      setRecommended(feedRes.recommendedMatches.slice(0, 3));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load cricket data");
-    } finally {
-      setLoading(false);
-    }
-  }, [format, competition, search, page, accessToken]);
+  const leaderboardQuery = useQuery({
+    queryKey: ["leaderboard", "global-preview"],
+    queryFn: () => apiFetch<{ leaderboard: LeaderRow[] }>("/api/leaderboard/global"),
+  });
 
-  useEffect(() => {
-    loadDashboard();
-  }, [loadDashboard]);
+  const datasetQuery = useQuery({
+    queryKey: ["dataset", "status"],
+    queryFn: () =>
+      apiFetch<{
+        totals: { competitions: number; matches: number; teams: number; players: number; deliveries: number };
+      }>("/api/v1/dataset/status"),
+  });
+
+  const personalizedQuery = useQuery({
+    queryKey: ["personalized", "feed", Boolean(accessToken)],
+    enabled: Boolean(accessToken),
+    queryFn: () =>
+      apiFetch<{ personalized: boolean; recommendedMatches: MatchCardData[] }>(
+        "/api/v1/personalized/feed",
+        { token: accessToken }
+      ),
+  });
+
+  const liveMatches = liveQuery.data?.matches ?? [];
+  const featuredLive = liveMatches[0] ?? null;
+  const upcomingMatches = upcomingQuery.data?.matches ?? [];
+  const completedMatches = completedQuery.data?.matches ?? [];
+  const competitions = compsQuery.data?.competitions ?? [];
+  const topPlayers = (playersQuery.data?.players ?? []).slice(0, 5);
+  const topFans = (leaderboardQuery.data?.leaderboard ?? []).slice(0, 5);
+  const totals = datasetQuery.data?.totals;
 
   return (
     <div className="min-h-screen flex flex-col">
       <Navbar />
 
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
-        {/* Hero & Real Dataset Telemetry */}
-        <section
-          className="rounded-2xl border p-6 sm:p-8"
-          style={{
-            backgroundColor: "var(--surface)",
-            borderColor: "var(--border)",
-          }}
-        >
-          <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
-            <div className="max-w-2xl">
-              <div
-                className="mb-3 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-wider"
-                style={{
-                  borderColor: "var(--border)",
-                  backgroundColor: "var(--surface-muted)",
-                  color: "var(--accent)",
-                }}
+      {/* Live Score Ticker */}
+      {liveMatches.length > 0 && (
+        <div className="border-b border-[var(--border)] bg-[var(--bg-secondary)]">
+          <div className="mx-auto flex max-w-7xl items-center gap-4 overflow-x-auto px-4 py-2 text-xs sm:px-6">
+            <span className="inline-flex shrink-0 items-center gap-1.5 font-bold uppercase tracking-wider text-rose-400">
+              <Radio className="h-3.5 w-3.5 animate-pulse" /> Live Now
+            </span>
+            {liveMatches.map((m) => (
+              <Link
+                key={m.id}
+                href={`/matches/${m.id}`}
+                className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1 hover:border-[var(--accent)]"
               >
-                <Database className="h-3.5 w-3.5" />
-                Verified Cricsheet Historical Platform
+                <span className="font-bold">{m.teamA.shortName} vs {m.teamB.shortName}</span>
+                {m.innings?.[0] && (
+                  <span className="tabular-nums text-[var(--accent-emerald)] font-bold">
+                    {m.innings[m.innings.length - 1].totalRuns}/{m.innings[m.innings.length - 1].totalWickets} ({m.innings[m.innings.length - 1].totalOvers})
+                  </span>
+                )}
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 space-y-10">
+        {/* Hero Broadcast Section */}
+        <motion.section
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.22 }}
+          className="grid gap-6 lg:grid-cols-12"
+        >
+          <Card className="lg:col-span-7 p-6 sm:p-8 flex flex-col justify-between bg-[var(--surface)]">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="success">Every Ball. Every Fan. Every Moment.</Badge>
+                {totals && (
+                  <Badge variant="default">
+                    {totals.matches.toLocaleString()} Matches • {totals.deliveries.toLocaleString()} Balls
+                  </Badge>
+                )}
               </div>
-              <h1 className="text-2xl font-extrabold tracking-tight sm:text-4xl">
-                Every ball, every innings, real cricket intelligence.
+              <h1 className="mt-4 text-3xl sm:text-4xl font-extrabold tracking-tight text-[var(--text)]">
+                Real-Time Cricket Intelligence &amp; Fan Arena
               </h1>
-              <p className="mt-2 text-sm sm:text-base" style={{ color: "var(--text-muted)" }}>
-                Explore normalized ball-by-ball records across IPL, T20Is, ODIs, Test matches,
-                WPL, BBL, PSL, and CPL with verified statistics.
+              <p className="mt-3 max-w-xl text-sm sm:text-base text-[var(--text-muted)]">
+                Follow live ball-by-ball telemetry over WebSockets, explore verified Cricsheet career
+                records, lock over predictions, and ask database-grounded AI about every delivery.
               </p>
             </div>
-
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-2">
-              {[
-                {
-                  label: "Matches",
-                  value: datasetStatus?.totals.matches.toLocaleString() ?? "—",
-                  icon: Trophy,
-                },
-                {
-                  label: "Deliveries",
-                  value: datasetStatus?.totals.deliveries.toLocaleString() ?? "—",
-                  icon: Activity,
-                },
-                {
-                  label: "Players",
-                  value: datasetStatus?.totals.players.toLocaleString() ?? "—",
-                  icon: Users,
-                },
-                {
-                  label: "Competitions",
-                  value: datasetStatus?.totals.competitions.toLocaleString() ?? "—",
-                  icon: Database,
-                },
-              ].map((stat) => (
-                <div
-                  key={stat.label}
-                  className="rounded-xl border p-3.5"
-                  style={{
-                    borderColor: "var(--border)",
-                    backgroundColor: "var(--surface-muted)",
-                  }}
-                >
-                  <div className="flex items-center gap-1.5 text-xs" style={{ color: "var(--text-muted)" }}>
-                    <stat.icon className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
-                    {stat.label}
-                  </div>
-                  <div className="mt-1 text-xl font-bold tabular-nums">{stat.value}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* Personalized Feed Strip */}
-        {user && isPersonalized && recommended.length > 0 && (
-          <section className="mt-6">
-            <div className="mb-2.5 flex items-center justify-between">
-              <h2 className="flex items-center gap-1.5 text-sm font-bold uppercase tracking-wider" style={{ color: "var(--accent)" }}>
-                <Sparkles className="h-4 w-4" /> For You (Favorites)
-              </h2>
-              <Link href="/onboarding" className="text-xs underline" style={{ color: "var(--text-muted)" }}>
-                Edit preferences
+            <div className="mt-6 flex flex-wrap gap-3">
+              <Link href="/matches/live">
+                <Button size="lg">
+                  <Radio className="h-4 w-4" /> Open Live Match Centre
+                </Button>
+              </Link>
+              <Link href="/arena">
+                <Button variant="secondary" size="lg">
+                  <Target className="h-4 w-4" /> Play Predictions
+                </Button>
+              </Link>
+              <Link href="/ai">
+                <Button variant="outline" size="lg">
+                  <Sparkles className="h-4 w-4" /> AI Studio
+                </Button>
               </Link>
             </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              {recommended.map((m) => (
-                <Link
-                  key={m.id}
-                  href={`/matches/${m.id}`}
-                  className="rounded-xl border p-3.5 transition hover:-translate-y-0.5"
-                  style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}
-                >
-                  <div className="text-xs font-semibold" style={{ color: "var(--accent)" }}>
-                    {m.competition.shortName}
+          </Card>
+
+          {/* Featured Live Match Spotlight */}
+          <Card elevated className="lg:col-span-5 p-6 flex flex-col justify-between">
+            {liveQuery.isLoading ? (
+              <div className="space-y-4">
+                <Skeleton className="h-5 w-32" />
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-9 w-40" />
+              </div>
+            ) : featuredLive ? (
+              <>
+                <div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      Featured Live • {featuredLive.competition.shortName}
+                    </span>
+                    <LiveIndicator label="LIVE WS" />
                   </div>
-                  <div className="mt-1 font-bold text-sm">
-                    {m.teamA.shortName} vs {m.teamB.shortName}
+                  <div className="mt-5 space-y-4">
+                    {[featuredLive.teamA, featuredLive.teamB].map((team, idx) => {
+                      const inn =
+                        featuredLive.innings?.find((i) => i.battingTeamId === team.id) ??
+                        featuredLive.innings?.[idx];
+                      return (
+                        <div key={team.shortName} className="flex items-center justify-between">
+                          <div className="flex items-center gap-3">
+                            <TeamCrest shortName={team.shortName} size="md" />
+                            <div>
+                              <p className="font-bold text-[var(--text)]">{team.name}</p>
+                              <p className="text-xs text-[var(--text-muted)]">{team.shortName}</p>
+                            </div>
+                          </div>
+                          <div className="text-right tabular-nums">
+                            {inn ? (
+                              <>
+                                <p className="text-2xl font-extrabold text-[var(--accent)]">
+                                  {inn.totalRuns}/{inn.totalWickets}
+                                </p>
+                                <p className="text-xs text-[var(--text-muted)]">{inn.totalOvers} ov</p>
+                              </>
+                            ) : (
+                              <span className="text-xs text-[var(--text-muted)]">Yet to bat</span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
-                  <div className="mt-1 truncate text-xs" style={{ color: "var(--gold)" }}>
-                    {m.outcomeText}
-                  </div>
-                </Link>
+                </div>
+                <div className="mt-6 flex items-center justify-between border-t border-[var(--border)] pt-4">
+                  <span className="text-xs font-medium text-[var(--accent-emerald)]">
+                    Streaming ball-by-ball updates
+                  </span>
+                  <Link href={`/matches/${featuredLive.id}`}>
+                    <Button size="sm">
+                      Watch Live <ArrowRight className="h-3.5 w-3.5" />
+                    </Button>
+                  </Link>
+                </div>
+              </>
+            ) : (
+              <EmptyState
+                title="No live matches"
+                description="Start the demo simulator from the Admin dashboard or check upcoming fixtures."
+              />
+            )}
+          </Card>
+        </motion.section>
+
+        {/* Dataset Telemetry Strip */}
+        {totals && (
+          <section className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+            <StatTile label="Competitions" value={totals.competitions} accent="emerald" />
+            <StatTile label="Matches" value={totals.matches.toLocaleString()} accent="lime" />
+            <StatTile label="Teams" value={totals.teams.toLocaleString()} />
+            <StatTile label="Players" value={totals.players.toLocaleString()} accent="info" />
+            <StatTile label="Deliveries" value={totals.deliveries.toLocaleString()} accent="amber" />
+          </section>
+        )}
+
+        {/* Personalized Feed (Logged-in fans) */}
+        {user && personalizedQuery.data?.personalized && personalizedQuery.data.recommendedMatches.length > 0 && (
+          <section className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xl font-bold">For You</h2>
+              <Link href="/onboarding" className="text-xs font-semibold text-[var(--accent)] hover:underline">
+                Customize preferences
+              </Link>
+            </div>
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {personalizedQuery.data.recommendedMatches.slice(0, 3).map((m) => (
+                <MatchCard key={m.id} match={m} />
               ))}
             </div>
           </section>
         )}
 
-        {/* Search & Filters */}
-        <section className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative flex-1">
-            <Search
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2"
-              style={{ color: "var(--text-muted)" }}
-            />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
-              placeholder="Search teams, venues, or competitions..."
-              aria-label="Search matches"
-              className="w-full rounded-xl border py-2.5 pl-10 pr-4 text-sm outline-none focus:ring-2"
-              style={{
-                backgroundColor: "var(--surface)",
-                borderColor: "var(--border)",
-              }}
-            />
+        {/* Live Matches Grid */}
+        <section className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Radio className="h-5 w-5 text-rose-400" />
+              <h2 className="text-xl font-bold">Live Matches</h2>
+            </div>
+            <Link href="/matches/live" className="text-xs font-semibold text-[var(--accent)] hover:underline">
+              Open Live Centre →
+            </Link>
           </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {(["", "T20", "ODI", "TEST"] as const).map((fmt) => (
-              <button
-                key={fmt || "ALL"}
-                type="button"
-                onClick={() => {
-                  setFormat(fmt);
-                  setPage(1);
-                }}
-                className="rounded-xl border px-3.5 py-2 text-xs font-semibold transition"
-                style={{
-                  borderColor: format === fmt ? "var(--accent)" : "var(--border)",
-                  backgroundColor: format === fmt ? "var(--accent)" : "var(--surface)",
-                  color: format === fmt ? "#ffffff" : "var(--text)",
-                }}
-              >
-                {fmt || "All Formats"}
-              </button>
-            ))}
-
-            <select
-              value={competition}
-              onChange={(e) => {
-                setCompetition(e.target.value);
-                setPage(1);
-              }}
-              aria-label="Filter by competition"
-              className="rounded-xl border px-3 py-2 text-xs font-medium outline-none"
-              style={{
-                backgroundColor: "var(--surface)",
-                borderColor: "var(--border)",
-              }}
-            >
-              <option value="">All Competitions</option>
-              {competitions.map((c) => (
-                <option key={c.id} value={c.key}>
-                  {c.shortName} ({c._count.matches})
-                </option>
+          {liveQuery.isError ? (
+            <ErrorState message="Could not load live matches." onRetry={() => liveQuery.refetch()} />
+          ) : liveQuery.isLoading ? (
+            <div className="grid gap-4 md:grid-cols-2">
+              <Skeleton className="h-44" />
+              <Skeleton className="h-44" />
+            </div>
+          ) : liveMatches.length === 0 ? (
+            <EmptyState title="No live matches active" description="Check upcoming fixtures or historical matches below." />
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2">
+              {liveMatches.map((m) => (
+                <MatchCard key={m.id} match={m} />
               ))}
-            </select>
-          </div>
+            </div>
+          )}
         </section>
 
-        {/* Error Recovery State */}
-        {error && (
-          <div
-            className="mt-6 flex items-center justify-between rounded-xl border p-4 text-sm"
-            style={{
-              borderColor: "#ef4444",
-              backgroundColor: "color-mix(in srgb, #ef4444 10%, transparent)",
-            }}
-          >
-            <span>{error}</span>
-            <button
-              type="button"
-              onClick={loadDashboard}
-              className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold"
-              style={{ borderColor: "var(--border)" }}
-            >
-              <RefreshCw className="h-3.5 w-3.5" /> Retry
-            </button>
-          </div>
-        )}
-
-        {/* Main Content Grid */}
-        <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
-          {/* Matches List */}
-          <div className="lg:col-span-2">
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-lg font-bold tracking-tight">Recent &amp; Historical Matches</h2>
-              <span className="text-xs" style={{ color: "var(--text-muted)" }}>
-                Page {page} of {totalPages}
-              </span>
+        {/* Upcoming Fixtures */}
+        <section className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <CalendarDays className="h-5 w-5 text-sky-400" />
+              <h2 className="text-xl font-bold">Upcoming Fixtures</h2>
             </div>
+            <Link href="/matches?status=UPCOMING" className="text-xs font-semibold text-[var(--accent)] hover:underline">
+              View all →
+            </Link>
+          </div>
+          {upcomingQuery.isLoading ? (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-40" />)}
+            </div>
+          ) : upcomingMatches.length === 0 ? (
+            <EmptyState title="No upcoming fixtures" description="New fixtures will appear once scheduled." />
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {upcomingMatches.map((m) => (
+                <MatchCard key={m.id} match={m} />
+              ))}
+            </div>
+          )}
+        </section>
 
-            {loading ? (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {Array.from({ length: 6 }).map((_, i) => (
+        {/* Recently Completed Matches */}
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-xl font-bold">Recent Verified Results</h2>
+            <div className="flex items-center gap-1.5">
+              {["", "T20", "ODI", "TEST"].map((f) => (
+                <Button
+                  key={f || "ALL"}
+                  size="sm"
+                  variant={format === f ? "primary" : "outline"}
+                  onClick={() => setFormat(f)}
+                >
+                  {f || "All"}
+                </Button>
+              ))}
+            </div>
+          </div>
+          {completedQuery.isLoading ? (
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {[1, 2, 3].map((i) => <Skeleton key={i} className="h-44" />)}
+            </div>
+          ) : completedMatches.length === 0 ? (
+            <EmptyState title="No completed matches for this filter" description="Try switching formats." />
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {completedMatches.map((m) => (
+                <MatchCard key={m.id} match={m} />
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Bottom Intelligence Row: Trending Players + Leaderboard Preview + Competitions */}
+        <section className="grid gap-6 lg:grid-cols-3">
+          <Card className="p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <TrendingUp className="h-4 w-4 text-[var(--accent-emerald)]" />
+                <h3 className="font-bold">Top T20 Run Scorers</h3>
+              </div>
+              <Link href="/players" className="text-xs font-semibold text-[var(--accent)]">All →</Link>
+            </div>
+            <div className="space-y-2.5">
+              {topPlayers.map((p, idx) => (
+                <Link
+                  key={p.id}
+                  href={`/players/${p.id}`}
+                  className="flex items-center justify-between rounded-xl border border-[var(--border)] px-3 py-2 text-sm hover:border-[var(--accent)]"
+                >
+                  <span className="font-medium truncate">
+                    <span className="text-xs text-[var(--text-muted)] mr-2">{idx + 1}.</span>
+                    {p.name}
+                  </span>
+                  <span className="font-extrabold tabular-nums text-[var(--accent-emerald)]">
+                    {p.stat?.runs ?? 0} <span className="text-[11px] font-normal text-[var(--text-muted)]">runs</span>
+                  </span>
+                </Link>
+              ))}
+            </div>
+          </Card>
+
+          <Card className="p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Trophy className="h-4 w-4 text-[var(--warning)]" />
+                <h3 className="font-bold">Fan Leaderboard</h3>
+              </div>
+              <Link href="/leaderboard" className="text-xs font-semibold text-[var(--accent)]">Full →</Link>
+            </div>
+            <div className="space-y-2.5">
+              {topFans.length === 0 ? (
+                <p className="text-xs text-[var(--text-muted)]">No ranked predictions yet.</p>
+              ) : (
+                topFans.map((f) => (
                   <div
-                    key={i}
-                    className="h-44 animate-pulse rounded-2xl border p-4"
-                    style={{
-                      backgroundColor: "var(--surface)",
-                      borderColor: "var(--border)",
-                    }}
-                  />
-                ))}
-              </div>
-            ) : matches.length === 0 ? (
-              <div
-                className="rounded-2xl border p-10 text-center"
-                style={{
-                  backgroundColor: "var(--surface)",
-                  borderColor: "var(--border)",
-                }}
-              >
-                <p className="font-semibold">No matches found</p>
-                <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
-                  Try clearing your search or selecting another format or competition.
-                </p>
-              </div>
-            ) : (
-              <>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  {matches.map((m) => {
-                    const innA = m.innings.find((i) => i.battingTeamId === m.teamA.id);
-                    const innB = m.innings.find((i) => i.battingTeamId === m.teamB.id);
-                    return (
-                      <Link
-                        key={m.id}
-                        href={`/matches/${m.id}`}
-                        className="group flex flex-col justify-between rounded-2xl border p-4 transition hover:-translate-y-0.5"
-                        style={{
-                          backgroundColor: "var(--surface)",
-                          borderColor: "var(--border)",
-                        }}
-                      >
-                        <div>
-                          <div className="flex items-center justify-between gap-2 text-xs">
-                            <span
-                              className="rounded-md px-2 py-0.5 font-semibold"
-                              style={{
-                                backgroundColor: "var(--surface-muted)",
-                                color: "var(--accent)",
-                              }}
-                            >
-                              {m.competition.shortName}
-                            </span>
-                            <span style={{ color: "var(--text-muted)" }}>
-                              {new Date(m.startDate).toLocaleDateString()}
-                            </span>
-                          </div>
-
-                          <div className="mt-3 space-y-2">
-                            <div className="flex items-center justify-between">
-                              <span className="font-semibold">{m.teamA.name}</span>
-                              <span className="font-mono text-sm font-bold tabular-nums">
-                                {innA
-                                  ? `${innA.totalRuns}/${innA.totalWickets} (${innA.totalOvers})`
-                                  : "—"}
-                              </span>
-                            </div>
-                            <div className="flex items-center justify-between">
-                              <span className="font-semibold">{m.teamB.name}</span>
-                              <span className="font-mono text-sm font-bold tabular-nums">
-                                {innB
-                                  ? `${innB.totalRuns}/${innB.totalWickets} (${innB.totalOvers})`
-                                  : "—"}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div
-                          className="mt-4 flex items-center justify-between border-t pt-3 text-xs"
-                          style={{ borderColor: "var(--border)" }}
-                        >
-                          <span className="truncate pr-2 font-medium" style={{ color: "var(--gold)" }}>
-                            {m.outcomeText ?? m.status}
-                          </span>
-                          <ArrowRight className="h-3.5 w-3.5 shrink-0 transition group-hover:translate-x-0.5" />
-                        </div>
-                      </Link>
-                    );
-                  })}
-                </div>
-
-                {/* Pagination */}
-                {totalPages > 1 && (
-                  <div className="mt-6 flex items-center justify-center gap-3">
-                    <button
-                      type="button"
-                      disabled={page <= 1}
-                      onClick={() => setPage((p) => Math.max(1, p - 1))}
-                      className="inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-semibold disabled:opacity-40"
-                      style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}
-                    >
-                      <ChevronLeft className="h-3.5 w-3.5" /> Prev
-                    </button>
-                    <span className="text-xs font-mono">
-                      {page} / {totalPages}
+                    key={f.userId}
+                    className="flex items-center justify-between rounded-xl border border-[var(--border)] px-3 py-2 text-sm"
+                  >
+                    <span className="font-medium truncate">
+                      <span className="font-bold text-[var(--warning)] mr-2">#{f.rank}</span>
+                      {f.displayName}
                     </span>
-                    <button
-                      type="button"
-                      disabled={page >= totalPages}
-                      onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                      className="inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-semibold disabled:opacity-40"
-                      style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}
-                    >
-                      Next <ChevronRight className="h-3.5 w-3.5" />
-                    </button>
+                    <span className="font-extrabold tabular-nums text-[var(--accent)]">{f.points} pts</span>
                   </div>
-                )}
-              </>
-            )}
-          </div>
-
-          {/* Leaders Sidebar */}
-          <aside className="space-y-6">
-            <div
-              className="rounded-2xl border p-5"
-              style={{
-                backgroundColor: "var(--surface)",
-                borderColor: "var(--border)",
-              }}
-            >
-              <h3 className="text-sm font-bold uppercase tracking-wider" style={{ color: "var(--accent)" }}>
-                Top Run Scorers ({format || "T20"})
-              </h3>
-              <div className="mt-3 space-y-2.5">
-                {topBatters.length === 0 ? (
-                  <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-                    No batting statistics computed yet.
-                  </p>
-                ) : (
-                  topBatters.map((p, idx) => (
-                    <Link
-                      key={p.id}
-                      href={`/players/${p.id}`}
-                      className="flex items-center justify-between rounded-xl px-3 py-2 text-sm transition hover:opacity-80"
-                      style={{ backgroundColor: "var(--surface-muted)" }}
-                    >
-                      <div className="flex items-center gap-2.5 truncate">
-                        <span className="text-xs font-bold" style={{ color: "var(--text-muted)" }}>
-                          #{idx + 1}
-                        </span>
-                        <span className="truncate font-medium">{p.name}</span>
-                      </div>
-                      <div className="text-right font-mono text-xs tabular-nums">
-                        <span className="font-bold">{p.stat.runs}</span>{" "}
-                        <span style={{ color: "var(--text-muted)" }}>
-                          (SR {p.stat.strikeRate ?? "—"})
-                        </span>
-                      </div>
-                    </Link>
-                  ))
-                )}
-              </div>
+                ))
+              )}
             </div>
+          </Card>
 
-            <div
-              className="rounded-2xl border p-5"
-              style={{
-                backgroundColor: "var(--surface)",
-                borderColor: "var(--border)",
-              }}
-            >
-              <h3 className="text-sm font-bold uppercase tracking-wider" style={{ color: "var(--gold)" }}>
-                Top Wicket Takers ({format || "T20"})
-              </h3>
-              <div className="mt-3 space-y-2.5">
-                {topBowlers.length === 0 ? (
-                  <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-                    No bowling statistics computed yet.
-                  </p>
-                ) : (
-                  topBowlers.map((p, idx) => (
-                    <Link
-                      key={p.id}
-                      href={`/players/${p.id}`}
-                      className="flex items-center justify-between rounded-xl px-3 py-2 text-sm transition hover:opacity-80"
-                      style={{ backgroundColor: "var(--surface-muted)" }}
-                    >
-                      <div className="flex items-center gap-2.5 truncate">
-                        <span className="text-xs font-bold" style={{ color: "var(--text-muted)" }}>
-                          #{idx + 1}
-                        </span>
-                        <span className="truncate font-medium">{p.name}</span>
-                      </div>
-                      <div className="text-right font-mono text-xs tabular-nums">
-                        <span className="font-bold">{p.stat.wickets} wkts</span>{" "}
-                        <span style={{ color: "var(--text-muted)" }}>
-                          (Econ {p.stat.economyRate ?? "—"})
-                        </span>
-                      </div>
-                    </Link>
-                  ))
-                )}
+          <Card className="p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-[var(--info)]" />
+                <h3 className="font-bold">Featured Competitions</h3>
               </div>
+              <Link href="/competitions" className="text-xs font-semibold text-[var(--accent)]">All →</Link>
             </div>
-          </aside>
-        </div>
+            <div className="flex flex-wrap gap-2">
+              {competitions.slice(0, 9).map((c) => (
+                <Link
+                  key={c.id}
+                  href={`/competitions/${c.key}`}
+                  className="rounded-xl border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-1.5 text-xs font-semibold hover:border-[var(--accent)]"
+                >
+                  {c.shortName} ({c._count.matches})
+                </Link>
+              ))}
+            </div>
+          </Card>
+        </section>
       </main>
-
       <Footer />
     </div>
   );

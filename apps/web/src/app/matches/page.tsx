@@ -1,106 +1,192 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import Link from "next/link";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Search, ChevronLeft, ChevronRight } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
+import { MatchCard, type MatchCardData } from "@/components/match/MatchCard";
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  Skeleton,
+} from "@/components/ui/Primitives";
 import { apiFetch } from "@/lib/api";
 
-interface MatchItem {
+interface Competition {
   id: string;
-  format: string;
-  status: string;
-  startDate: string;
-  outcomeText: string | null;
-  competition: { name: string; shortName: string };
-  teamA: { name: string; shortName: string };
-  teamB: { name: string; shortName: string };
-  innings: Array<{ totalRuns: number; totalWickets: number; totalOvers: number }>;
+  key: string;
+  name: string;
+  shortName: string;
 }
 
 export default function MatchesPage() {
-  const [matches, setMatches] = useState<MatchItem[]>([]);
   const [statusFilter, setStatusFilter] = useState("");
   const [formatFilter, setFormatFilter] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [compFilter, setCompFilter] = useState("");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
 
-  useEffect(() => {
-    setLoading(true);
-    const params = new URLSearchParams({ limit: "30" });
-    if (statusFilter) params.set("status", statusFilter);
-    if (formatFilter) params.set("format", formatFilter);
-    apiFetch<{ matches: MatchItem[] }>(`/api/matches?${params.toString()}`)
-      .then((res) => setMatches(res.matches))
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [statusFilter, formatFilter]);
+  const compsQuery = useQuery({
+    queryKey: ["competitions"],
+    queryFn: () => apiFetch<{ competitions: Competition[] }>("/api/competitions"),
+  });
+
+  const matchesQuery = useQuery({
+    queryKey: ["matches-dir", statusFilter, formatFilter, compFilter, search, page],
+    queryFn: () => {
+      const params = new URLSearchParams({ limit: "18", page: String(page) });
+      if (statusFilter) params.set("status", statusFilter);
+      if (formatFilter) params.set("format", formatFilter);
+      if (compFilter) params.set("competition", compFilter);
+      if (search.trim()) params.set("q", search.trim());
+      return apiFetch<{
+        matches: MatchCardData[];
+        pagination: { page: number; total: number; totalPages: number };
+      }>(`/api/matches?${params.toString()}`);
+    },
+  });
+
+  const matches = matchesQuery.data?.matches ?? [];
+  const pagination = matchesQuery.data?.pagination;
 
   return (
     <div className="min-h-screen flex flex-col">
       <Navbar />
-      <main className="flex-1 mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6 space-y-6">
+        <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
           <div>
-            <h1 className="text-3xl font-bold">Match Centre</h1>
-            <p className="text-sm text-slate-400">Live simulations and verified Cricsheet historical matches</p>
+            <h1 className="text-3xl font-extrabold tracking-tight">Match Centre</h1>
+            <p className="mt-1 text-sm text-[var(--text-muted)]">
+              Live simulations, upcoming fixtures, and verified Cricsheet historical matches.
+            </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {["", "LIVE", "COMPLETED", "UPCOMING"].map((s) => (
-              <button
-                key={s || "ALL"}
-                onClick={() => setStatusFilter(s)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
-                  statusFilter === s ? "bg-emerald-600 text-white" : "border border-slate-700 text-slate-300"
-                }`}
-              >
-                {s || "All Statuses"}
-              </button>
-            ))}
-            {["", "T20", "ODI", "TEST"].map((f) => (
-              <button
-                key={f || "ALL_FMT"}
-                onClick={() => setFormatFilter(f)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
-                  formatFilter === f ? "bg-sky-600 text-white" : "border border-slate-700 text-slate-300"
-                }`}
-              >
-                {f || "All Formats"}
-              </button>
-            ))}
+          <div className="relative w-full md:w-72">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Search team, venue, tournament..."
+              aria-label="Search matches"
+              className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] pl-9 pr-3 text-sm outline-none focus:border-[var(--accent)]"
+            />
           </div>
         </div>
 
-        {loading ? (
+        {/* Filter Bar */}
+        <div className="flex flex-wrap items-center gap-2">
+          {["", "LIVE", "UPCOMING", "COMPLETED"].map((s) => (
+            <Button
+              key={s || "ALL"}
+              size="sm"
+              variant={statusFilter === s ? "primary" : "outline"}
+              onClick={() => {
+                setStatusFilter(s);
+                setPage(1);
+              }}
+            >
+              {s || "All Statuses"}
+            </Button>
+          ))}
+          <div className="h-5 w-px bg-[var(--border)] mx-1 hidden sm:block" />
+          {["", "T20", "ODI", "TEST"].map((f) => (
+            <Button
+              key={f || "ALL_FMT"}
+              size="sm"
+              variant={formatFilter === f ? "secondary" : "ghost"}
+              onClick={() => {
+                setFormatFilter(f);
+                setPage(1);
+              }}
+            >
+              {f || "All Formats"}
+            </Button>
+          ))}
+          <select
+            value={compFilter}
+            onChange={(e) => {
+              setCompFilter(e.target.value);
+              setPage(1);
+            }}
+            aria-label="Filter by competition"
+            className="h-8 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-medium outline-none"
+          >
+            <option value="">All Competitions</option>
+            {(compsQuery.data?.competitions ?? []).map((c) => (
+              <option key={c.id} value={c.key}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {matchesQuery.isError ? (
+          <ErrorState message="Failed to load matches." onRetry={() => matchesQuery.refetch()} />
+        ) : matchesQuery.isLoading ? (
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {[1, 2, 3, 4, 5, 6].map((i) => (
-              <div key={i} className="h-40 rounded-2xl animate-pulse bg-slate-800/60" />
+              <Skeleton key={i} className="h-44" />
             ))}
           </div>
-        ) : (
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {matches.map((m) => (
-              <Link
-                key={m.id}
-                href={`/matches/${m.id}`}
-                className="rounded-2xl border p-5 transition hover:border-emerald-500/60"
-                style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}
+        ) : matches.length === 0 ? (
+          <EmptyState
+            title="No matches found"
+            description="Adjust your status, format, or competition filters to see more matches."
+            action={
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setStatusFilter("");
+                  setFormatFilter("");
+                  setCompFilter("");
+                  setSearch("");
+                  setPage(1);
+                }}
               >
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-emerald-400">{m.competition.shortName} • {m.format}</span>
-                  <span className={`rounded-full px-2 py-0.5 font-bold ${m.status === "LIVE" ? "bg-rose-500/20 text-rose-400" : "bg-slate-800 text-slate-300"}`}>
-                    {m.status}
-                  </span>
+                Reset Filters
+              </Button>
+            }
+          />
+        ) : (
+          <>
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {matches.map((m) => (
+                <MatchCard key={m.id} match={m} />
+              ))}
+            </div>
+
+            {pagination && pagination.totalPages > 1 && (
+              <div className="flex items-center justify-between border-t border-[var(--border)] pt-4">
+                <span className="text-xs text-[var(--text-muted)]">
+                  Page {pagination.page} of {pagination.totalPages} ({pagination.total} matches)
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={page <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  >
+                    <ChevronLeft className="h-4 w-4" /> Prev
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={page >= pagination.totalPages}
+                    onClick={() => setPage((p) => p + 1)}
+                  >
+                    Next <ChevronRight className="h-4 w-4" />
+                  </Button>
                 </div>
-                <h2 className="mt-3 text-lg font-bold">{m.teamA.shortName} vs {m.teamB.shortName}</h2>
-                <div className="mt-2 space-y-1 text-sm text-slate-300">
-                  {m.innings.map((inn, idx) => (
-                    <p key={idx}>Inn {idx + 1}: {inn.totalRuns}/{inn.totalWickets} ({inn.totalOvers} ov)</p>
-                  ))}
-                </div>
-                {m.outcomeText && <p className="mt-2 text-xs text-emerald-400">{m.outcomeText}</p>}
-              </Link>
-            ))}
-          </div>
+              </div>
+            )}
+          </>
         )}
       </main>
       <Footer />

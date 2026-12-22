@@ -1,7 +1,10 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MotionConfig } from "framer-motion";
 import { apiFetch } from "@/lib/api";
+import { ToastProvider } from "@/components/ui/Toast";
 
 export interface AuthUser {
   id: string;
@@ -25,6 +28,19 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function Providers({ children }: { children: React.ReactNode }) {
+  const [queryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: {
+            staleTime: 15_000,
+            retry: 1,
+            refetchOnWindowFocus: false,
+          },
+        },
+      })
+  );
+
   const [user, setUser] = useState<AuthUser | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -51,7 +67,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
     const token = localStorage.getItem("kb_access_token");
     if (!token) {
       setLoading(false);
-      return;
+      return () => {
+        window.removeEventListener("online", onOnline);
+        window.removeEventListener("offline", onOffline);
+      };
     }
 
     setAccessToken(token);
@@ -101,16 +120,25 @@ export function Providers({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider
-      value={{ user, accessToken, loading, theme, toggleTheme, setSession, logout }}
-    >
-      {isOffline && (
-        <div className="bg-amber-500/20 border-b border-amber-500/40 px-4 py-2 text-center text-xs font-medium text-amber-300">
-          Offline Mode — Showing cached application shell and last-known scorecard data.
-        </div>
-      )}
-      {children}
-    </AuthContext.Provider>
+    <QueryClientProvider client={queryClient}>
+      <MotionConfig reducedMotion="user">
+        <ToastProvider>
+          <AuthContext.Provider
+            value={{ user, accessToken, loading, theme, toggleTheme, setSession, logout }}
+          >
+            {isOffline && (
+              <div
+                role="status"
+                className="border-b border-amber-500/40 bg-amber-500/15 px-4 py-2 text-center text-xs font-semibold text-amber-300"
+              >
+                Offline Mode — Viewing cached shell &amp; last-known scorecard data.
+              </div>
+            )}
+            <div className="pb-16 md:pb-0">{children}</div>
+          </AuthContext.Provider>
+        </ToastProvider>
+      </MotionConfig>
+    </QueryClientProvider>
   );
 }
 

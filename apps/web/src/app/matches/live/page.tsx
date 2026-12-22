@@ -1,9 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { Radio } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { MatchCentreView } from "@/components/MatchCentreView";
+import { Button } from "@/components/ui/Primitives";
 
 export const dynamic = "force-dynamic";
 
@@ -15,29 +17,23 @@ export default function LiveMatchPage() {
       <Navbar />
       <main className="flex-1">
         <div className="mx-auto max-w-7xl px-4 pt-5 sm:px-6 flex flex-wrap items-center gap-2">
-          <span className="text-xs font-semibold uppercase tracking-wider text-slate-400 mr-2">
-            Live Matches:
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-rose-400 mr-2">
+            <Radio className="h-3.5 w-3.5 animate-pulse" /> Live Channels:
           </span>
-          <button
+          <Button
+            size="sm"
+            variant={selectedMatchId === "demo" ? "primary" : "outline"}
             onClick={() => setSelectedMatchId("demo")}
-            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
-              selectedMatchId === "demo"
-                ? "bg-emerald-600 text-white"
-                : "border border-slate-700 text-slate-300 hover:bg-slate-800"
-            }`}
           >
             Match 1: Demo Live (T20)
-          </button>
-          <button
+          </Button>
+          <Button
+            size="sm"
+            variant={selectedMatchId === "demo-2" ? "primary" : "outline"}
             onClick={() => setSelectedMatchId("demo-2")}
-            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
-              selectedMatchId === "demo-2"
-                ? "bg-emerald-600 text-white"
-                : "border border-slate-700 text-slate-300 hover:bg-slate-800"
-            }`}
           >
             Match 2: Showcase Live (T20)
-          </button>
+          </Button>
         </div>
         <MatchCentreView key={selectedMatchId} matchId={selectedMatchId} initialTab="overview" />
       </main>

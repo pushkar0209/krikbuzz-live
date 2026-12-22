@@ -1,55 +1,50 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import Link from "next/link";
 import { useParams } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
+import { MatchCard, type MatchCardData } from "@/components/match/MatchCard";
+import { EmptyState, ErrorState, Skeleton } from "@/components/ui/Primitives";
 import { apiFetch } from "@/lib/api";
-
-interface MatchRow {
-  id: string;
-  startDate: string;
-  status: string;
-  outcomeText: string | null;
-  teamA: { name: string; shortName: string };
-  teamB: { name: string; shortName: string };
-  competition: { name: string; shortName: string };
-}
 
 export default function CompetitionDetailPage() {
   const params = useParams<{ id: string }>();
-  const [matches, setMatches] = useState<MatchRow[]>([]);
+  const key = params?.id ?? "";
 
-  useEffect(() => {
-    if (!params?.id) return;
-    apiFetch<{ matches: MatchRow[] }>(`/api/matches?competition=${encodeURIComponent(params.id)}&limit=50`)
-      .then((res) => setMatches(res.matches))
-      .catch(() => {});
-  }, [params?.id]);
+  const query = useQuery({
+    queryKey: ["competition", key],
+    enabled: Boolean(key),
+    queryFn: () =>
+      apiFetch<{ matches: MatchCardData[] }>(
+        `/api/matches?competition=${encodeURIComponent(key)}&limit=50`
+      ),
+  });
+
+  const matches = query.data?.matches ?? [];
 
   return (
     <div className="min-h-screen flex flex-col">
       <Navbar />
-      <main className="flex-1 mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 space-y-6">
-        <h1 className="text-3xl font-bold">{matches[0]?.competition.name ?? params?.id?.toUpperCase()}</h1>
-        <div className="grid gap-4 md:grid-cols-2">
-          {matches.map((m) => (
-            <Link
-              key={m.id}
-              href={`/matches/${m.id}`}
-              className="rounded-2xl border p-5 hover:border-emerald-500/60"
-              style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}
-            >
-              <div className="flex justify-between text-xs text-slate-400">
-                <span>{new Date(m.startDate).toLocaleDateString()}</span>
-                <span className="text-emerald-400 font-semibold">{m.status}</span>
-              </div>
-              <h2 className="mt-2 font-bold text-lg">{m.teamA.name} vs {m.teamB.name}</h2>
-              {m.outcomeText && <p className="mt-1 text-xs text-emerald-400">{m.outcomeText}</p>}
-            </Link>
-          ))}
-        </div>
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6 space-y-6">
+        <h1 className="text-3xl font-extrabold tracking-tight">
+          {matches[0]?.competition.name ?? key.toUpperCase()}
+        </h1>
+        {query.isError ? (
+          <ErrorState message="Failed to load competition matches." onRetry={() => query.refetch()} />
+        ) : query.isLoading ? (
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {[1, 2, 3].map((i) => <Skeleton key={i} className="h-44" />)}
+          </div>
+        ) : matches.length === 0 ? (
+          <EmptyState title="No matches in this competition" description="Check back later for fixtures." />
+        ) : (
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {matches.map((m) => (
+              <MatchCard key={m.id} match={m} />
+            ))}
+          </div>
+        )}
       </main>
       <Footer />
     </div>

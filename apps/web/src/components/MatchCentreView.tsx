@@ -1,11 +1,37 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Radio, MessageSquare, Sparkles, Target, BarChart3, ClipboardList, Send, WifiOff, RefreshCw } from "lucide-react";
+import { motion } from "framer-motion";
+import {
+  Radio,
+  MessageSquare,
+  Sparkles,
+  Target,
+  BarChart3,
+  ClipboardList,
+  Send,
+  WifiOff,
+  RefreshCw,
+  Lock,
+  Flag,
+} from "lucide-react";
+import { formatDistanceToNow } from "date-fns";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "./Providers";
 import { useMatchSocket } from "@/hooks/useMatchSocket";
+import { useToast } from "./ui/Toast";
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  ErrorState,
+  LiveIndicator,
+  Skeleton,
+  TeamCrest,
+} from "./ui/Primitives";
+import { OverRunChart } from "./match/OverRunChart";
 
 export type MatchTab = "overview" | "scorecard" | "commentary" | "statistics" | "predictions" | "chat";
 
@@ -14,6 +40,7 @@ interface MatchDetail {
   format: string;
   status: string;
   startDate: string;
+  oversLimit: number | null;
   outcomeText: string | null;
   isDemo: boolean;
   competition: { id: string; key: string; name: string; shortName: string };
@@ -52,6 +79,8 @@ interface MatchDetail {
       runsConceded: number;
       wickets: number;
       economy: number;
+      wides?: number;
+      noballs?: number;
     }>;
     wickets: Array<{
       id: string;
@@ -61,60 +90,118 @@ interface MatchDetail {
       playerOut: { name: string };
       kind: string;
     }>;
+    deliveries?: Array<{
+      overNumber: number;
+      totalRuns: number;
+      isWicket: boolean;
+    }>;
   }>;
 }
 
-export function MatchCentreView({ matchId, initialTab = "overview" }: { matchId: string; initialTab?: MatchTab }) {
+interface PredictionRow {
+  id: string;
+  innings: number;
+  over: number;
+  bucket: string;
+  pointsAwarded: number | null;
+  isExact: boolean;
+  isAdjacent: boolean;
+}
+
+const SUGGESTED_QUESTIONS = [
+  "Who is the top scorer?",
+  "Who is the best bowler?",
+  "What is the current run rate?",
+  "What is the match summary?",
+];
+
+function calcOversFloatToDecimal(overs: number): number {
+  const whole = Math.floor(overs);
+  const balls = Math.round((overs - whole) * 10);
+  return whole + balls / 6;
+}
+
+export function MatchCentreView({
+  matchId,
+  initialTab = "overview",
+}: {
+  matchId: string;
+  initialTab?: MatchTab;
+}) {
   const { accessToken, user } = useAuth();
+  const { toast } = useToast();
   const [match, setMatch] = useState<MatchDetail | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isCachedOffline, setIsCachedOffline] = useState(false);
   const [tab, setTab] = useState<MatchTab>(initialTab);
+  const [selectedInningsIdx, setSelectedInningsIdx] = useState(0);
 
   // Predictions state
   const [predInnings, setPredInnings] = useState(1);
   const [predOver, setPredOver] = useState(1);
   const [predBucket, setPredBucket] = useState<"0-5" | "6-10" | "11+">("6-10");
-  const [predMsg, setPredMsg] = useState<string | null>(null);
+  const [myPredictions, setMyPredictions] = useState<PredictionRow[]>([]);
+  const [predSubmitting, setPredSubmitting] = useState(false);
 
   // Chat state
   const [chatInput, setChatInput] = useState("");
   const [chatError, setChatError] = useState<string | null>(null);
+  const chatScrollRef = useRef<HTMLDivElement>(null);
 
   // Ask AI state
   const [askInput, setAskInput] = useState("");
   const [askAnswer, setAskAnswer] = useState<{ answer: string; provider: string } | null>(null);
   const [askLoading, setAskLoading] = useState(false);
 
-  const isLive = match?.status === "LIVE" || matchId === "demo";
-  const { connected, balls, commentaries, chatMessages, setChatMessages } = useMatchSocket(matchId, isLive);
+  const isLive = match?.status === "LIVE" || matchId === "demo" || matchId === "demo-2";
+  const { connected, balls, commentaries, chatMessages, setChatMessages } = useMatchSocket(
+    matchId,
+    isLive
+  );
 
   const loadMatch = async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const res = await apiFetch<{ match: MatchDetail }>(`/api/v1/matches/${matchId}`);
       setMatch(res.match);
       setIsCachedOffline(false);
       localStorage.setItem(`kb_cached_match_${matchId}`, JSON.stringify(res.match));
-    } catch {
+      if (res.match.innings.length > 0) {
+        const latestInn = res.match.innings[res.match.innings.length - 1];
+        setPredInnings(latestInn.inningsNumber);
+        setPredOver(Math.floor(latestInn.totalOvers) + 1);
+      }
+    } catch (err) {
       const cached = localStorage.getItem(`kb_cached_match_${matchId}`);
       if (cached) {
         setMatch(JSON.parse(cached));
         setIsCachedOffline(true);
+      } else {
+        setLoadError(err instanceof Error ? err.message : "Failed to load match");
       }
     } finally {
       setLoading(false);
     }
   };
 
+  const loadPredictions = () => {
+    apiFetch<{ myPredictions: PredictionRow[] }>(`/api/matches/${matchId}/predictions`, {
+      token: accessToken,
+    })
+      .then((res) => setMyPredictions(res.myPredictions ?? []))
+      .catch(() => {});
+  };
+
   useEffect(() => {
     loadMatch();
+    loadPredictions();
     apiFetch<{ messages: typeof chatMessages }>(`/api/matches/${matchId}/chat`)
       .then((res) => setChatMessages(res.messages))
       .catch(() => {});
-  }, [matchId]);
+  }, [matchId, accessToken]);
 
-  // Refresh scorecard periodically when live balls arrive
   useEffect(() => {
     if (balls.length > 0) {
       apiFetch<{ match: MatchDetail }>(`/api/v1/matches/${matchId}`)
@@ -126,22 +213,39 @@ export function MatchCentreView({ matchId, initialTab = "overview" }: { matchId:
     }
   }, [balls.length, matchId]);
 
+  useEffect(() => {
+    if (chatScrollRef.current) {
+      chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
+    }
+  }, [chatMessages.length]);
+
   const submitPrediction = async (e: React.FormEvent) => {
     e.preventDefault();
-    setPredMsg(null);
     if (!accessToken) {
-      setPredMsg("Please log in to submit over predictions.");
+      toast({ type: "error", title: "Sign in required", message: "Log in to lock over predictions." });
       return;
     }
+    setPredSubmitting(true);
     try {
       await apiFetch(`/api/matches/${matchId}/predictions`, {
         method: "POST",
         token: accessToken,
         body: JSON.stringify({ innings: predInnings, over: predOver, bucket: predBucket }),
       });
-      setPredMsg(`Prediction locked for Innings ${predInnings}, Over ${predOver + 1}: ${predBucket} runs!`);
+      toast({
+        type: "success",
+        title: "Prediction Locked",
+        message: `Innings ${predInnings}, Over ${predOver + 1}: ${predBucket} runs.`,
+      });
+      loadPredictions();
     } catch (err) {
-      setPredMsg(err instanceof ApiError ? err.message : "Failed to submit prediction");
+      toast({
+        type: "error",
+        title: "Prediction Rejected",
+        message: err instanceof ApiError ? err.message : "Unable to lock prediction",
+      });
+    } finally {
+      setPredSubmitting(false);
     }
   };
 
@@ -161,19 +265,35 @@ export function MatchCentreView({ matchId, initialTab = "overview" }: { matchId:
       });
       setChatInput("");
     } catch (err) {
-      setChatError(err instanceof ApiError ? err.message : "Failed to send message");
+      const msg = err instanceof ApiError ? err.message : "Failed to send message";
+      setChatError(msg);
+      toast({ type: "error", title: "Message not sent", message: msg });
     }
   };
 
-  const askMatch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!askInput.trim()) return;
+  const reportChat = async (msgId: string) => {
+    if (!accessToken) {
+      toast({ type: "info", title: "Log in required", message: "Sign in to report messages." });
+      return;
+    }
+    await apiFetch(`/api/matches/${matchId}/chat/${msgId}/report`, {
+      method: "POST",
+      token: accessToken,
+      body: JSON.stringify({ reason: "Flagged by fan in match chat" }),
+    }).catch(() => {});
+    toast({ type: "success", title: "Report submitted", message: "Moderators will review this message." });
+  };
+
+  const askMatch = async (qOverride?: string) => {
+    const q = (qOverride ?? askInput).trim();
+    if (!q) return;
+    if (qOverride) setAskInput(q);
     setAskLoading(true);
     try {
       const res = await apiFetch<{ answer: string; provider: string }>(`/api/matches/${matchId}/ask`, {
         method: "POST",
         token: accessToken,
-        body: JSON.stringify({ question: askInput.trim() }),
+        body: JSON.stringify({ question: q }),
       });
       setAskAnswer(res);
     } catch {
@@ -185,20 +305,36 @@ export function MatchCentreView({ matchId, initialTab = "overview" }: { matchId:
 
   if (loading) {
     return (
-      <div className="mx-auto max-w-7xl px-4 py-8 space-y-4">
-        <div className="h-32 rounded-2xl animate-pulse bg-slate-800/60" />
-        <div className="h-64 rounded-2xl animate-pulse bg-slate-800/60" />
+      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 space-y-6">
+        <Skeleton className="h-48 w-full" />
+        <div className="grid gap-6 lg:grid-cols-3">
+          <Skeleton className="h-80 lg:col-span-2" />
+          <Skeleton className="h-80" />
+        </div>
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-12">
+        <ErrorState message={loadError} onRetry={loadMatch} />
       </div>
     );
   }
 
   if (!match) {
     return (
-      <div className="mx-auto max-w-4xl px-4 py-16 text-center">
-        <p className="text-lg font-semibold">Match not found</p>
-        <Link href="/matches" className="mt-4 inline-block text-sm text-emerald-400 underline">
-          Browse all matches
-        </Link>
+      <div className="mx-auto max-w-3xl px-4 py-12">
+        <EmptyState
+          title="Match not found"
+          description="This match ID does not exist or has been removed."
+          action={
+            <Link href="/matches">
+              <Button variant="secondary" size="sm">Browse Matches</Button>
+            </Link>
+          }
+        />
       </div>
     );
   }
@@ -213,89 +349,148 @@ export function MatchCentreView({ matchId, initialTab = "overview" }: { matchId:
   ];
 
   const recentBalls = [...balls].reverse().slice(0, 18);
+  const activeInnings = match.innings[selectedInningsIdx] ?? match.innings[0];
+  const latestInnings = match.innings[match.innings.length - 1];
+  const crr =
+    latestInnings && latestInnings.totalOvers > 0
+      ? (latestInnings.totalRuns / calcOversFloatToDecimal(latestInnings.totalOvers)).toFixed(2)
+      : "0.00";
+
+  const overChartData = (() => {
+    const deliveries = activeInnings?.deliveries ?? [];
+    const byOver = new Map<number, { runs: number; wickets: number }>();
+    for (const d of deliveries) {
+      const cur = byOver.get(d.overNumber) ?? { runs: 0, wickets: 0 };
+      cur.runs += d.totalRuns;
+      if (d.isWicket) cur.wickets += 1;
+      byOver.set(d.overNumber, cur);
+    }
+    return Array.from(byOver.entries())
+      .sort((a, b) => a[0] - b[0])
+      .map(([ov, v]) => ({ over: `Ov ${ov + 1}`, runs: v.runs, wickets: v.wickets }));
+  })();
+
+  const isPredictionLocked = (inn: number, ov: number) => {
+    if (!latestInnings) return false;
+    if (inn < latestInnings.inningsNumber) return true;
+    if (inn === latestInnings.inningsNumber && ov <= Math.floor(latestInnings.totalOvers)) return true;
+    return false;
+  };
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-6">
-      {/* Match Header */}
-      <div className="rounded-2xl border p-6" style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}>
+      {/* Broadcast Scoreboard Header */}
+      <Card className="p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-slate-400">
-            <span className="rounded-full bg-emerald-500/15 px-2.5 py-1 text-emerald-400">{match.competition.shortName}</span>
-            <span>{match.format}</span>
-            {match.venue && <span>• {match.venue.name}{match.venue.city ? `, ${match.venue.city}` : ""}</span>}
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <Badge variant="success">{match.competition.shortName}</Badge>
+            <Badge variant="default">{match.format}</Badge>
+            {match.venue && (
+              <span className="text-[var(--text-muted)]">
+                {match.venue.name}{match.venue.city ? `, ${match.venue.city}` : ""}
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-2">
             {isCachedOffline && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-3 py-1 text-xs font-semibold text-amber-300">
-                <WifiOff className="w-3.5 h-3.5" /> Offline Cached Scorecard
-              </span>
+              <Badge variant="warning">
+                <WifiOff className="h-3 w-3" /> Offline Cached Scorecard
+              </Badge>
             )}
             {isLive && (
-              <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${connected ? "bg-emerald-500/20 text-emerald-400" : "bg-slate-700 text-slate-300"}`}>
-                <span className={`h-2 w-2 rounded-full ${connected ? "bg-emerald-400 animate-pulse" : "bg-slate-400"}`} />
-                {connected ? "LIVE WS" : "CONNECTING"}
-              </span>
+              <LiveIndicator
+                label={connected ? "LIVE WS" : "RECONNECTING"}
+                active={connected}
+              />
             )}
-            <button
+            <Button
+              variant="outline"
+              size="icon"
               onClick={loadMatch}
               aria-label="Refresh match"
-              className="rounded-lg border p-1.5 hover:bg-slate-800/50"
-              style={{ borderColor: "var(--border)" }}
             >
-              <RefreshCw className="w-4 h-4" />
-            </button>
+              <RefreshCw className="h-4 w-4" />
+            </Button>
           </div>
         </div>
 
-        <h1 className="mt-3 text-2xl sm:text-3xl font-bold">
-          {match.teamA.name} <span className="text-slate-500">vs</span> {match.teamB.name}
+        <h1 className="mt-3 text-xl sm:text-3xl font-extrabold tracking-tight">
+          {match.teamA.name} <span className="text-[var(--text-muted)] font-normal">vs</span> {match.teamB.name}
         </h1>
 
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <div className="mt-5 grid gap-3 sm:grid-cols-2">
           {match.innings.map((inn) => (
-            <div key={inn.id} className="rounded-xl border p-4" style={{ borderColor: "var(--border)", backgroundColor: "var(--bg)" }}>
-              <div className="flex items-baseline justify-between">
-                <span className="font-semibold text-slate-300">{inn.battingTeam.name}</span>
-                <span className="text-2xl font-extrabold text-emerald-400">
-                  {inn.totalRuns}/{inn.totalWickets}
-                  <span className="ml-2 text-sm font-normal text-slate-400">({inn.totalOvers} ov)</span>
-                </span>
+            <motion.div
+              key={`${inn.id}-${inn.totalRuns}-${inn.totalWickets}`}
+              initial={{ opacity: 0.85 }}
+              animate={{ opacity: 1 }}
+              className="rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-4 flex items-center justify-between"
+            >
+              <div className="flex items-center gap-3">
+                <TeamCrest shortName={inn.battingTeam.shortName} size="md" />
+                <div>
+                  <p className="font-bold text-sm sm:text-base">{inn.battingTeam.name}</p>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    Innings {inn.inningsNumber}
+                    {inn.targetRuns ? ` • Target ${inn.targetRuns}` : ""}
+                  </p>
+                </div>
               </div>
-              {inn.targetRuns && <p className="mt-1 text-xs text-sky-400">Target: {inn.targetRuns}</p>}
-            </div>
+              <div className="text-right tabular-nums">
+                <p className="text-2xl sm:text-3xl font-extrabold text-[var(--accent)]">
+                  {inn.totalRuns}/{inn.totalWickets}
+                </p>
+                <p className="text-xs text-[var(--text-muted)]">
+                  {inn.totalOvers} ov
+                </p>
+              </div>
+            </motion.div>
           ))}
         </div>
 
-        {match.outcomeText && (
-          <p className="mt-3 text-sm font-medium text-emerald-400">{match.outcomeText}</p>
-        )}
-
-        {/* Recent Balls Strip */}
-        {recentBalls.length > 0 && (
-          <div className="mt-4 flex flex-wrap items-center gap-1.5">
-            <span className="text-xs font-semibold uppercase text-slate-400 mr-2">Recent:</span>
-            {recentBalls.slice(0, 12).map((b) => (
-              <span
-                key={b.seq}
-                className={`inline-flex h-7 min-w-7 items-center justify-center rounded-md px-1.5 text-xs font-bold ${
-                  b.isWicket
-                    ? "bg-rose-500 text-white"
-                    : b.isSix
-                    ? "bg-sky-500 text-white"
-                    : b.isFour
-                    ? "bg-emerald-500 text-white"
-                    : "bg-slate-800 text-slate-200"
-                }`}
-              >
-                {b.isWicket ? "W" : b.wides > 0 ? `${b.totalRuns}wd` : b.noballs > 0 ? `${b.totalRuns}nb` : b.totalRuns}
-              </span>
-            ))}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-4">
+            <span className="text-[var(--text-muted)]">
+              CRR: <strong className="text-[var(--text)] tabular-nums">{crr}</strong>
+            </span>
+            {match.outcomeText && (
+              <span className="font-semibold text-[var(--accent-emerald)]">{match.outcomeText}</span>
+            )}
           </div>
-        )}
-      </div>
+          {recentBalls.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5" aria-label="Recent deliveries">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mr-1">
+                Recent:
+              </span>
+              {recentBalls.slice(0, 10).map((b) => (
+                <span
+                  key={b.seq}
+                  className={`inline-flex h-7 min-w-7 items-center justify-center rounded-lg px-1.5 text-xs font-extrabold tabular-nums ${
+                    b.isWicket
+                      ? "bg-rose-500 text-white"
+                      : b.isSix
+                      ? "bg-sky-500 text-white"
+                      : b.isFour
+                      ? "bg-emerald-500 text-white"
+                      : "bg-[var(--surface-elevated)] text-[var(--text)]"
+                  }`}
+                >
+                  {b.isWicket
+                    ? "W"
+                    : b.wides > 0
+                    ? `${b.totalRuns}wd`
+                    : b.noballs > 0
+                    ? `${b.totalRuns}nb`
+                    : b.totalRuns}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      </Card>
 
-      {/* Sub-navigation Tabs */}
-      <div className="flex flex-wrap gap-2 border-b pb-3" style={{ borderColor: "var(--border)" }}>
+      {/* Match Navigation Tabs */}
+      <div className="flex items-center gap-2 overflow-x-auto border-b border-[var(--border)] pb-3">
         {tabs.map((t) => (
           <Link
             key={t.id}
@@ -305,10 +500,10 @@ export function MatchCentreView({ matchId, initialTab = "overview" }: { matchId:
               setTab(t.id);
               window.history.replaceState(null, "", t.href);
             }}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-medium transition ${
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-semibold transition ${
               tab === t.id
-                ? "bg-emerald-600 text-white"
-                : "text-slate-400 hover:bg-slate-800/60 hover:text-white"
+                ? "bg-[var(--accent)] text-[var(--accent-foreground)]"
+                : "text-[var(--text-muted)] hover:bg-[var(--surface-elevated)] hover:text-[var(--text)]"
             }`}
           >
             {t.icon}
@@ -321,16 +516,37 @@ export function MatchCentreView({ matchId, initialTab = "overview" }: { matchId:
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2 space-y-6">
           {(tab === "overview" || tab === "scorecard") && (
-            <div className="space-y-6">
-              {match.innings.map((inn) => (
-                <div key={inn.id} className="rounded-2xl border p-5" style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}>
-                  <h2 className="text-lg font-bold mb-3">
-                    {inn.battingTeam.name} — {inn.totalRuns}/{inn.totalWickets} ({inn.totalOvers} ov)
-                  </h2>
+            <div className="space-y-4">
+              {match.innings.length > 1 && (
+                <div className="flex gap-2">
+                  {match.innings.map((inn, idx) => (
+                    <Button
+                      key={inn.id}
+                      size="sm"
+                      variant={selectedInningsIdx === idx ? "primary" : "outline"}
+                      onClick={() => setSelectedInningsIdx(idx)}
+                    >
+                      {inn.battingTeam.shortName} Innings {inn.inningsNumber}
+                    </Button>
+                  ))}
+                </div>
+              )}
+
+              {activeInnings ? (
+                <Card className="p-5 space-y-5">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-lg font-bold">
+                      {activeInnings.battingTeam.name} Scorecard
+                    </h2>
+                    <span className="text-sm font-extrabold tabular-nums text-[var(--accent)]">
+                      {activeInnings.totalRuns}/{activeInnings.totalWickets} ({activeInnings.totalOvers} ov)
+                    </span>
+                  </div>
+
                   <div className="overflow-x-auto">
                     <table className="w-full text-sm">
                       <thead>
-                        <tr className="border-b text-left text-xs text-slate-400" style={{ borderColor: "var(--border)" }}>
+                        <tr className="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)]">
                           <th className="py-2">Batter</th>
                           <th className="py-2 text-right">R</th>
                           <th className="py-2 text-right">B</th>
@@ -340,31 +556,35 @@ export function MatchCentreView({ matchId, initialTab = "overview" }: { matchId:
                         </tr>
                       </thead>
                       <tbody>
-                        {inn.battingCards.map((b) => (
-                          <tr key={b.id} className="border-b border-slate-800/50">
-                            <td className="py-2">
-                              <Link href={`/players/${b.player.id}`} className="font-medium hover:text-emerald-400">
+                        {activeInnings.battingCards.map((b) => (
+                          <tr key={b.id} className="border-b border-[var(--border)]/50">
+                            <td className="py-2.5 pr-3">
+                              <Link href={`/players/${b.player.id}`} className="font-semibold hover:text-[var(--accent)]">
                                 {b.player.name} {b.isNotOut ? "*" : ""}
                               </Link>
-                              {b.dismissalText && <p className="text-xs text-slate-400">{b.dismissalText}</p>}
+                              {b.dismissalText && (
+                                <p className="text-xs text-[var(--text-muted)]">{b.dismissalText}</p>
+                              )}
                             </td>
-                            <td className="py-2 text-right font-bold">{b.runs}</td>
-                            <td className="py-2 text-right text-slate-400">{b.balls}</td>
-                            <td className="py-2 text-right text-slate-400">{b.fours}</td>
-                            <td className="py-2 text-right text-slate-400">{b.sixes}</td>
-                            <td className="py-2 text-right text-slate-400">{b.strikeRate.toFixed(1)}</td>
+                            <td className="py-2.5 text-right font-extrabold tabular-nums">{b.runs}</td>
+                            <td className="py-2.5 text-right tabular-nums text-[var(--text-muted)]">{b.balls}</td>
+                            <td className="py-2.5 text-right tabular-nums text-[var(--text-muted)]">{b.fours}</td>
+                            <td className="py-2.5 text-right tabular-nums text-[var(--text-muted)]">{b.sixes}</td>
+                            <td className="py-2.5 text-right tabular-nums text-[var(--text-muted)]">{b.strikeRate.toFixed(1)}</td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
-                  <p className="mt-3 text-xs text-slate-400">
-                    Extras: {inn.extrasTotal} (wd {inn.wides}, nb {inn.noballs}, b {inn.byes}, lb {inn.legbyes})
+
+                  <p className="text-xs text-[var(--text-muted)]">
+                    Extras: <strong className="text-[var(--text)]">{activeInnings.extrasTotal}</strong> (wd {activeInnings.wides}, nb {activeInnings.noballs}, b {activeInnings.byes}, lb {activeInnings.legbyes})
                   </p>
-                  <div className="mt-4 overflow-x-auto">
+
+                  <div className="overflow-x-auto pt-2 border-t border-[var(--border)]">
                     <table className="w-full text-sm">
                       <thead>
-                        <tr className="border-b text-left text-xs text-slate-400" style={{ borderColor: "var(--border)" }}>
+                        <tr className="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)]">
                           <th className="py-2">Bowler</th>
                           <th className="py-2 text-right">O</th>
                           <th className="py-2 text-right">M</th>
@@ -374,196 +594,309 @@ export function MatchCentreView({ matchId, initialTab = "overview" }: { matchId:
                         </tr>
                       </thead>
                       <tbody>
-                        {inn.bowlingCards.map((bw) => (
-                          <tr key={bw.id} className="border-b border-slate-800/50">
-                            <td className="py-2">
-                              <Link href={`/players/${bw.player.id}`} className="font-medium hover:text-emerald-400">
+                        {activeInnings.bowlingCards.map((bw) => (
+                          <tr key={bw.id} className="border-b border-[var(--border)]/50">
+                            <td className="py-2.5 pr-3">
+                              <Link href={`/players/${bw.player.id}`} className="font-semibold hover:text-[var(--accent)]">
                                 {bw.player.name}
                               </Link>
                             </td>
-                            <td className="py-2 text-right">{bw.overs}</td>
-                            <td className="py-2 text-right text-slate-400">{bw.maidens}</td>
-                            <td className="py-2 text-right text-slate-400">{bw.runsConceded}</td>
-                            <td className="py-2 text-right font-bold text-emerald-400">{bw.wickets}</td>
-                            <td className="py-2 text-right text-slate-400">{bw.economy.toFixed(2)}</td>
+                            <td className="py-2.5 text-right tabular-nums">{bw.overs}</td>
+                            <td className="py-2.5 text-right tabular-nums text-[var(--text-muted)]">{bw.maidens}</td>
+                            <td className="py-2.5 text-right tabular-nums text-[var(--text-muted)]">{bw.runsConceded}</td>
+                            <td className="py-2.5 text-right font-extrabold tabular-nums text-[var(--accent-emerald)]">{bw.wickets}</td>
+                            <td className="py-2.5 text-right tabular-nums text-[var(--text-muted)]">{bw.economy.toFixed(2)}</td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
-                </div>
-              ))}
+                </Card>
+              ) : (
+                <EmptyState title="Scorecard unavailable" description="Innings have not started yet." />
+              )}
             </div>
           )}
 
           {(tab === "overview" || tab === "commentary") && (
-            <div className="rounded-2xl border p-5" style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}>
-              <h2 className="text-lg font-bold mb-3">Ball-by-Ball Commentary</h2>
+            <Card className="p-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-lg font-bold">Ball-by-Ball Commentary</h2>
+                <Badge variant="info">AI + Telemetry</Badge>
+              </div>
               {recentBalls.length === 0 ? (
-                <p className="text-sm text-slate-400">No live deliveries streamed yet for this view.</p>
+                <EmptyState
+                  title="No live commentary frames yet"
+                  description="Ball-by-ball updates stream automatically for live matches."
+                />
               ) : (
-                <div className="space-y-3">
+                <div className="space-y-2.5" aria-live="polite">
                   {recentBalls.map((b) => (
-                    <div key={b.seq} className="rounded-xl border p-3 text-sm" style={{ borderColor: "var(--border)" }}>
-                      <div className="flex items-center justify-between text-xs text-slate-400">
-                        <span className="font-bold text-emerald-400">
+                    <div
+                      key={b.seq}
+                      className={`rounded-xl border p-3.5 text-sm ${
+                        b.isWicket
+                          ? "border-rose-500/40 bg-rose-500/10"
+                          : b.isSix || b.isFour
+                          ? "border-emerald-500/40 bg-emerald-500/10"
+                          : "border-[var(--border)] bg-[var(--bg)]"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-extrabold tabular-nums text-[var(--accent)]">
                           Inn {b.inningsNumber} • {b.overNumber}.{b.ballInOver}
                         </span>
-                        <span>{b.bowler} to {b.batter}</span>
+                        <span className="text-[var(--text-muted)]">
+                          {b.bowler} to {b.batter}
+                        </span>
                       </div>
-                      <p className="mt-1 text-slate-200">
+                      <p className="mt-1.5 text-[var(--text)]">
                         {commentaries[b.seq] ?? `${b.batter} scores ${b.totalRuns} run(s).`}
                       </p>
                     </div>
                   ))}
                 </div>
               )}
-            </div>
+            </Card>
           )}
 
           {tab === "statistics" && (
-            <div className="rounded-2xl border p-5 space-y-4" style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}>
-              <h2 className="text-lg font-bold">Match Statistics & Fall of Wickets</h2>
-              {match.innings.map((inn) => (
-                <div key={inn.id} className="space-y-2">
-                  <h3 className="font-semibold text-emerald-400">{inn.battingTeam.name}</h3>
-                  {inn.wickets.length === 0 ? (
-                    <p className="text-xs text-slate-400">No wickets fallen.</p>
-                  ) : (
-                    <div className="flex flex-wrap gap-2">
-                      {inn.wickets.map((w) => (
-                        <span key={w.id} className="rounded-lg border px-2.5 py-1 text-xs" style={{ borderColor: "var(--border)" }}>
-                          {w.wicketNo}-{w.teamScore} ({w.playerOut.name}, {w.overDecimal} ov)
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
+            <Card className="p-5 space-y-6">
+              <div>
+                <h2 className="text-lg font-bold">Over-by-Over Run Progression</h2>
+                <p className="text-xs text-[var(--text-muted)] mb-3">
+                  {activeInnings?.battingTeam.name ?? "Innings"} run scoring rate per over
+                </p>
+                <OverRunChart data={overChartData} />
+              </div>
+
+              <div className="border-t border-[var(--border)] pt-4 space-y-3">
+                <h3 className="text-base font-bold">Fall of Wickets</h3>
+                {match.innings.map((inn) => (
+                  <div key={inn.id} className="space-y-2">
+                    <p className="text-xs font-bold uppercase tracking-wider text-[var(--accent-emerald)]">
+                      {inn.battingTeam.name}
+                    </p>
+                    {inn.wickets.length === 0 ? (
+                      <p className="text-xs text-[var(--text-muted)]">No wickets recorded.</p>
+                    ) : (
+                      <div className="flex flex-wrap gap-2">
+                        {inn.wickets.map((w) => (
+                          <Badge key={w.id} variant="default">
+                            {w.wicketNo}-{w.teamScore} ({w.playerOut.name}, {w.overDecimal} ov)
+                          </Badge>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </Card>
           )}
 
           {tab === "predictions" && (
-            <div className="rounded-2xl border p-5 space-y-4" style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}>
-              <h2 className="text-lg font-bold">Over Run-Bucket Predictions</h2>
-              <p className="text-sm text-slate-400">
-                Predict runs in an upcoming over: <strong>10 pts</strong> exact bucket, <strong>3 pts</strong> adjacent bucket. Locks when over begins.
-              </p>
-              <form onSubmit={submitPrediction} className="grid gap-3 sm:grid-cols-4">
+            <Card className="p-5 space-y-5">
+              <div className="flex items-center justify-between">
                 <div>
-                  <label className="block text-xs text-slate-400 mb-1">Innings</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={4}
-                    value={predInnings}
-                    onChange={(e) => setPredInnings(Number(e.target.value))}
-                    className="w-full rounded-lg border bg-transparent px-3 py-2 text-sm"
-                    style={{ borderColor: "var(--border)" }}
-                  />
+                  <h2 className="text-lg font-bold">Over Run-Bucket Predictions</h2>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    <strong>10 pts</strong> exact bucket • <strong>3 pts</strong> adjacent bucket • Locks at over start
+                  </p>
                 </div>
-                <div>
-                  <label className="block text-xs text-slate-400 mb-1">Over (0-indexed)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={49}
-                    value={predOver}
-                    onChange={(e) => setPredOver(Number(e.target.value))}
-                    className="w-full rounded-lg border bg-transparent px-3 py-2 text-sm"
-                    style={{ borderColor: "var(--border)" }}
-                  />
+                {isPredictionLocked(predInnings, predOver) && (
+                  <Badge variant="warning">
+                    <Lock className="h-3 w-3" /> Over Locked
+                  </Badge>
+                )}
+              </div>
+
+              <form onSubmit={submitPrediction} className="space-y-4">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-xs font-semibold text-[var(--text-muted)] mb-1">
+                      Innings
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={4}
+                      value={predInnings}
+                      onChange={(e) => setPredInnings(Number(e.target.value))}
+                      className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[var(--text-muted)] mb-1">
+                      Over Number (0-indexed; Over 0 = 1st over)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={49}
+                      value={predOver}
+                      onChange={(e) => setPredOver(Number(e.target.value))}
+                      className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm outline-none"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-xs text-slate-400 mb-1">Bucket</label>
-                  <select
-                    value={predBucket}
-                    onChange={(e) => setPredBucket(e.target.value as "0-5" | "6-10" | "11+")}
-                    className="w-full rounded-lg border bg-slate-900 px-3 py-2 text-sm"
-                    style={{ borderColor: "var(--border)" }}
-                  >
-                    <option value="0-5">0-5 runs</option>
-                    <option value="6-10">6-10 runs</option>
-                    <option value="11+">11+ runs</option>
-                  </select>
+
+                <div className="grid grid-cols-3 gap-3">
+                  {(["0-5", "6-10", "11+"] as const).map((b) => (
+                    <button
+                      key={b}
+                      type="button"
+                      onClick={() => setPredBucket(b)}
+                      className={`rounded-xl border p-3 text-center transition cursor-pointer ${
+                        predBucket === b
+                          ? "border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]"
+                          : "border-[var(--border)] bg-[var(--bg)] text-[var(--text)]"
+                      }`}
+                    >
+                      <span className="block text-base font-extrabold">{b}</span>
+                      <span className="text-[11px] text-[var(--text-muted)]">runs</span>
+                    </button>
+                  ))}
                 </div>
-                <div className="flex items-end">
-                  <button type="submit" className="w-full rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500">
-                    Lock Prediction
-                  </button>
-                </div>
+
+                <Button type="submit" disabled={predSubmitting} className="w-full">
+                  {predSubmitting ? "Locking..." : `Lock ${predBucket} Runs for Over ${predOver + 1}`}
+                </Button>
               </form>
-              {predMsg && <p className="text-sm text-sky-400">{predMsg}</p>}
-            </div>
+
+              {myPredictions.length > 0 && (
+                <div className="border-t border-[var(--border)] pt-4 space-y-2">
+                  <h3 className="text-sm font-bold">Your Predictions</h3>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {myPredictions.map((p) => (
+                      <div
+                        key={p.id}
+                        className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs"
+                      >
+                        <span>
+                          Inn {p.innings} • Ov {p.over + 1}: <strong>{p.bucket}</strong>
+                        </span>
+                        <Badge variant={p.pointsAwarded ? "success" : "default"}>
+                          {p.pointsAwarded !== null ? `${p.pointsAwarded} pts` : "Pending"}
+                        </Badge>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </Card>
           )}
 
           {tab === "chat" && (
-            <div className="rounded-2xl border p-5 space-y-4" style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}>
-              <h2 className="text-lg font-bold">Realtime Fan Chat</h2>
-              <div className="h-72 overflow-y-auto space-y-2 rounded-xl border p-3" style={{ borderColor: "var(--border)" }}>
+            <Card className="p-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-lg font-bold">Realtime Fan Chat</h2>
+                <span className="text-xs text-[var(--text-muted)]">5 msgs / 10s • AI Moderated</span>
+              </div>
+
+              <div
+                ref={chatScrollRef}
+                className="h-80 overflow-y-auto space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5"
+              >
                 {chatMessages.length === 0 ? (
-                  <p className="text-sm text-slate-400">No messages yet. Start the conversation!</p>
+                  <p className="text-sm text-[var(--text-muted)] text-center py-12">
+                    No messages yet. Start the match conversation!
+                  </p>
                 ) : (
                   chatMessages.map((m) => (
-                    <div key={m.id} className="text-sm">
-                      <span className="font-semibold text-emerald-400">{m.user.displayName}: </span>
-                      <span className="text-slate-200">{m.content}</span>
+                    <div key={m.id} className="flex items-start justify-between gap-2 text-sm group">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--surface-elevated)] text-[11px] font-bold text-[var(--accent)]">
+                          {m.user.displayName.slice(0, 2).toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-xs text-[var(--accent-emerald)]">
+                              {m.user.displayName}
+                            </span>
+                            <span className="text-[10px] text-[var(--text-muted)]">
+                              {formatDistanceToNow(new Date(m.createdAt), { addSuffix: true })}
+                            </span>
+                          </div>
+                          <p className="text-sm text-[var(--text)] break-words">{m.content}</p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => reportChat(m.id)}
+                        aria-label="Report message"
+                        className="opacity-0 group-hover:opacity-100 text-[var(--text-muted)] hover:text-rose-400 p-1"
+                      >
+                        <Flag className="h-3.5 w-3.5" />
+                      </button>
                     </div>
                   ))
                 )}
               </div>
+
               <form onSubmit={sendChat} className="flex gap-2">
                 <input
                   type="text"
                   value={chatInput}
                   onChange={(e) => setChatInput(e.target.value)}
-                  placeholder={user ? "Cheer for your team..." : "Log in to chat..."}
-                  className="flex-1 rounded-lg border bg-transparent px-3 py-2 text-sm"
-                  style={{ borderColor: "var(--border)" }}
+                  placeholder={user ? "Share your take on this over..." : "Log in to join fan chat..."}
+                  className="h-10 flex-1 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 text-sm outline-none focus:border-[var(--accent)]"
                 />
-                <button type="submit" className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500">
-                  <Send className="w-4 h-4" /> Send
-                </button>
+                <Button type="submit">
+                  <Send className="h-4 w-4" /> Send
+                </Button>
               </form>
               {chatError && <p className="text-xs text-rose-400">{chatError}</p>}
-            </div>
+            </Card>
           )}
         </div>
 
         {/* Ask the Match AI Sidebar */}
-        <div className="space-y-6">
-          <div className="rounded-2xl border p-5 space-y-4" style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}>
+        <div className="space-y-4">
+          <Card className="p-5 space-y-4">
             <div className="flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-sky-400" />
+              <Sparkles className="h-5 w-5 text-[var(--info)]" />
               <h2 className="text-lg font-bold">Ask the Match</h2>
             </div>
-            <p className="text-xs text-slate-400">
-              Database-grounded AI intelligence. Ask about top scorer, best bowler, run rate, or match summary.
+            <p className="text-xs text-[var(--text-muted)]">
+              Database-grounded AI assistant. Calculates numbers directly from verified match records.
             </p>
-            <form onSubmit={askMatch} className="space-y-2">
+            <div className="flex flex-wrap gap-1.5">
+              {SUGGESTED_QUESTIONS.map((sq) => (
+                <button
+                  key={sq}
+                  type="button"
+                  onClick={() => askMatch(sq)}
+                  className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-muted)] hover:border-[var(--info)] hover:text-[var(--text)] cursor-pointer"
+                >
+                  {sq}
+                </button>
+              ))}
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                askMatch();
+              }}
+              className="space-y-2.5"
+            >
               <input
                 type="text"
                 value={askInput}
                 onChange={(e) => setAskInput(e.target.value)}
-                placeholder="Who is the top scorer?"
-                className="w-full rounded-lg border bg-transparent px-3 py-2 text-sm"
-                style={{ borderColor: "var(--border)" }}
+                placeholder="Ask about top scorer, bowler, run rate..."
+                className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 text-sm outline-none focus:border-[var(--info)]"
               />
-              <button
-                type="submit"
-                disabled={askLoading}
-                className="w-full rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-500 disabled:opacity-60"
-              >
+              <Button type="submit" disabled={askLoading} className="w-full" variant="secondary">
                 {askLoading ? "Analyzing..." : "Ask AI"}
-              </button>
+              </Button>
             </form>
             {askAnswer && (
-              <div className="rounded-xl border p-3 text-sm space-y-1" style={{ borderColor: "var(--border)" }}>
-                <p className="text-slate-200">{askAnswer.answer}</p>
-                <p className="text-[11px] text-slate-500">Source: {askAnswer.provider}</p>
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-sm space-y-1.5">
+                <p className="text-[var(--text)]">{askAnswer.answer}</p>
+                <p className="text-[11px] text-[var(--text-muted)]">Source: {askAnswer.provider}</p>
               </div>
             )}
-          </div>
+          </Card>
         </div>
       </div>
     </div>

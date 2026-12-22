@@ -1,31 +1,65 @@
 @import "tailwindcss";
 
 :root {
-  --bg: #f6f8f7;
+  --bg: #f4f7f6;
+  --bg-secondary: #ffffff;
   --surface: #ffffff;
-  --surface-muted: #eef2f0;
-  --border: #dce4df;
-  --text: #0e1a14;
-  --text-muted: #4b5e54;
+  --surface-elevated: #eef2f6;
+  --surface-muted: #e6ecf2;
+  --border: #d8e1eb;
+  --text: #0b1120;
+  --text-muted: #475569;
   --accent: #059669;
-  --accent-strong: #047857;
+  --accent-foreground: #ffffff;
+  --accent-emerald: #10b981;
+  --danger: #dc2626;
+  --warning: #d97706;
+  --info: #2563eb;
   --gold: #d97706;
 }
 
 .dark {
-  --bg: #070d0a;
-  --surface: #0e1713;
-  --surface-muted: #15221c;
-  --border: #20332a;
-  --text: #f0f5f2;
-  --text-muted: #93a89d;
-  --accent: #10b981;
-  --accent-strong: #34d399;
-  --gold: #f59e0b;
+  --bg: #080b12;
+  --bg-secondary: #0e1420;
+  --surface: #141c29;
+  --surface-elevated: #1b2636;
+  --surface-muted: #1b2636;
+  --border: #263244;
+  --text: #f8fafc;
+  --text-muted: #94a3b8;
+  --accent: #b7f34a;
+  --accent-foreground: #080b12;
+  --accent-emerald: #34d399;
+  --danger: #f87171;
+  --warning: #fbbf24;
+  --info: #60a5fa;
+  --gold: #fbbf24;
+}
+
+html {
+  scroll-behavior: smooth;
 }
 
 body {
   background-color: var(--bg);
   color: var(--text);
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  overflow-x: hidden;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 9999px;
 }

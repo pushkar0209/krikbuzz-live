@@ -3,9 +3,22 @@
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Moon, Sun, LogOut, User as UserIcon, Search, SlidersHorizontal } from "lucide-react";
+import {
+  Moon,
+  Sun,
+  LogOut,
+  User as UserIcon,
+  Search,
+  Bell,
+  Menu,
+  X,
+  Radio,
+  Shield,
+} from "lucide-react";
 import { useAuth } from "./Providers";
 import { apiFetch } from "@/lib/api";
+import { cn } from "@/lib/utils";
+import { MobileBottomNav } from "./layout/MobileBottomNav";
 
 interface SearchResults {
   teams: Array<{ id: string; name: string; shortName: string }>;
@@ -25,6 +38,7 @@ export function Navbar() {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResults | null>(null);
   const [open, setOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const searchRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -54,250 +68,292 @@ export function Navbar() {
     return () => clearTimeout(t);
   }, [query]);
 
-  const navLinks = [
+  const primaryLinks = [
     { href: "/", label: "Home" },
-    { href: "/matches/live", label: "Live" },
+    { href: "/matches/live", label: "Live", live: true },
     { href: "/matches", label: "Matches" },
     { href: "/competitions", label: "Competitions" },
     { href: "/arena", label: "Arena" },
     { href: "/leaderboard", label: "Leaderboard" },
-    { href: "/ai", label: "AI Studio" },
+    { href: "/ai", label: "AI" },
     { href: "/teams", label: "Teams" },
     { href: "/players", label: "Players" },
-    ...(user?.role === "ADMIN" ? [{ href: "/admin", label: "Admin" }] : []),
   ];
 
   return (
-    <header
-      className="sticky top-0 z-40 border-b backdrop-blur-md"
-      style={{
-        backgroundColor: "color-mix(in srgb, var(--surface) 90%, transparent)",
-        borderColor: "var(--border)",
-      }}
-    >
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
-        <div className="flex items-center gap-6">
-          <Link href="/" className="flex items-center gap-2.5 shrink-0">
-            <svg width="34" height="34" viewBox="0 0 36 36" fill="none" aria-hidden="true">
-              <rect width="36" height="36" rx="10" fill="#059669" />
-              <circle cx="18" cy="18" r="9" stroke="#F59E0B" strokeWidth="2.2" />
-              <path
-                d="M13 13C15.5 16.5 15.5 19.5 13 23M23 13C20.5 16.5 20.5 19.5 23 23"
-                stroke="#FFFFFF"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-              />
-            </svg>
-            <div className="hidden sm:block">
-              <span className="text-lg font-bold tracking-tight">
-                KRIKBUZZ <span style={{ color: "var(--accent)" }}>LIVE</span>
-              </span>
-              <span
-                className="block text-[10px] font-medium uppercase tracking-widest"
-                style={{ color: "var(--text-muted)" }}
-              >
-                Cricket Intelligence
-              </span>
-            </div>
-          </Link>
+    <>
+      <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--bg-secondary)]/90 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
+          <div className="flex items-center gap-5 min-w-0">
+            <Link href="/" className="flex items-center gap-2.5 shrink-0">
+              <svg width="34" height="34" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+                <rect width="36" height="36" rx="10" fill="#059669" />
+                <circle cx="18" cy="18" r="9" stroke="#B7F34A" strokeWidth="2.2" />
+                <path
+                  d="M13 13C15.5 16.5 15.5 19.5 13 23M23 13C20.5 16.5 20.5 19.5 23 23"
+                  stroke="#FFFFFF"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                />
+              </svg>
+              <div>
+                <span className="text-base sm:text-lg font-extrabold tracking-tight text-[var(--text)]">
+                  KRIKBUZZ <span className="text-[var(--accent)]">LIVE</span>
+                </span>
+                <span className="hidden sm:block text-[10px] font-semibold uppercase tracking-widest text-[var(--text-muted)]">
+                  Cricket Intelligence
+                </span>
+              </div>
+            </Link>
 
-          <nav className="hidden md:flex items-center gap-1">
-            {navLinks.map((link) => {
-              const active = pathname === link.href;
-              return (
+            <nav aria-label="Primary navigation" className="hidden lg:flex items-center gap-1">
+              {primaryLinks.map((link) => {
+                const active =
+                  link.href === "/" ? pathname === "/" : pathname.startsWith(link.href);
+                return (
+                  <Link
+                    key={link.href}
+                    href={link.href}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors",
+                      active
+                        ? "bg-[var(--surface-elevated)] text-[var(--accent)]"
+                        : "text-[var(--text-muted)] hover:bg-[var(--surface-elevated)]/60 hover:text-[var(--text)]"
+                    )}
+                  >
+                    {link.live && <Radio className="h-3 w-3 text-rose-400 animate-pulse" />}
+                    {link.label}
+                  </Link>
+                );
+              })}
+              {user?.role === "ADMIN" && (
                 <Link
-                  key={link.href}
-                  href={link.href}
-                  className="rounded-lg px-3 py-1.5 text-sm font-medium transition"
-                  style={{
-                    backgroundColor: active ? "var(--surface-muted)" : "transparent",
-                    color: active ? "var(--accent)" : "var(--text-muted)",
-                  }}
-                >
-                  {link.label}
-                </Link>
-              );
-            })}
-          </nav>
-        </div>
-
-        {/* Global Quick Search */}
-        <div ref={searchRef} className="relative hidden lg:block w-72">
-          <Search
-            className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2"
-            style={{ color: "var(--text-muted)" }}
-          />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onFocus={() => results && setOpen(true)}
-            placeholder="Quick search players, teams..."
-            aria-label="Global search"
-            className="w-full rounded-xl border py-1.5 pl-8 pr-3 text-xs outline-none"
-            style={{
-              backgroundColor: "var(--surface-muted)",
-              borderColor: "var(--border)",
-            }}
-          />
-
-          {open && results && (
-            <div
-              className="absolute left-0 right-0 top-10 z-50 max-h-96 overflow-y-auto rounded-xl border p-3 shadow-xl text-xs"
-              style={{
-                backgroundColor: "var(--surface)",
-                borderColor: "var(--border)",
-              }}
-            >
-              {results.teams.length === 0 &&
-              results.players.length === 0 &&
-              results.matches.length === 0 ? (
-                <p className="py-2 text-center" style={{ color: "var(--text-muted)" }}>
-                  No results for &ldquo;{query}&rdquo;
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  {results.teams.length > 0 && (
-                    <div>
-                      <div className="mb-1 font-semibold uppercase" style={{ color: "var(--text-muted)" }}>
-                        Teams
-                      </div>
-                      {results.teams.map((t) => (
-                        <Link
-                          key={t.id}
-                          href={`/teams/${t.id}`}
-                          onClick={() => setOpen(false)}
-                          className="block rounded-lg px-2 py-1.5 hover:opacity-80"
-                          style={{ backgroundColor: "var(--surface-muted)" }}
-                        >
-                          {t.name} ({t.shortName})
-                        </Link>
-                      ))}
-                    </div>
+                  href="/admin"
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors",
+                    pathname.startsWith("/admin")
+                      ? "bg-[var(--surface-elevated)] text-[var(--accent)]"
+                      : "text-amber-400 hover:bg-[var(--surface-elevated)]/60"
                   )}
+                >
+                  <Shield className="h-3 w-3" /> Admin
+                </Link>
+              )}
+            </nav>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Search */}
+            <div ref={searchRef} className="relative hidden sm:block w-48 xl:w-64">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
+              <input
+                type="search"
+                value={query}
+                onFocus={() => results && setOpen(true)}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search matches, players..."
+                aria-label="Search matches, players, teams"
+                className="h-9 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] pl-8 pr-3 text-xs text-[var(--text)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
+              />
+              {open && results && (
+                <div className="absolute right-0 mt-2 w-80 rounded-2xl border border-[var(--border)] bg-[var(--surface-elevated)] p-3 shadow-2xl z-50 space-y-3 text-xs">
                   {results.players.length > 0 && (
                     <div>
-                      <div className="mb-1 font-semibold uppercase" style={{ color: "var(--text-muted)" }}>
+                      <p className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                         Players
-                      </div>
-                      {results.players.map((p) => (
+                      </p>
+                      {results.players.slice(0, 4).map((p) => (
                         <Link
                           key={p.id}
                           href={`/players/${p.id}`}
                           onClick={() => setOpen(false)}
-                          className="block rounded-lg px-2 py-1.5 hover:opacity-80"
-                          style={{ backgroundColor: "var(--surface-muted)" }}
+                          className="block rounded-lg px-2 py-1.5 font-medium hover:bg-[var(--surface)]"
                         >
                           {p.name}
                         </Link>
                       ))}
                     </div>
                   )}
-                  {results.matches.length > 0 && (
+                  {results.teams.length > 0 && (
                     <div>
-                      <div className="mb-1 font-semibold uppercase" style={{ color: "var(--text-muted)" }}>
-                        Matches
-                      </div>
-                      {results.matches.map((m) => (
+                      <p className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                        Teams
+                      </p>
+                      {results.teams.slice(0, 4).map((t) => (
                         <Link
-                          key={m.id}
-                          href={`/matches/${m.id}`}
+                          key={t.id}
+                          href={`/teams/${t.id}`}
                           onClick={() => setOpen(false)}
-                          className="block rounded-lg px-2 py-1.5 hover:opacity-80"
-                          style={{ backgroundColor: "var(--surface-muted)" }}
+                          className="block rounded-lg px-2 py-1.5 font-medium hover:bg-[var(--surface)]"
                         >
-                          {m.teamA.shortName} vs {m.teamB.shortName} ({m.competition.shortName})
+                          {t.name} ({t.shortName})
                         </Link>
                       ))}
                     </div>
                   )}
+                  {results.matches.length > 0 && (
+                    <div>
+                      <p className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                        Matches
+                      </p>
+                      {results.matches.slice(0, 4).map((m) => (
+                        <Link
+                          key={m.id}
+                          href={`/matches/${m.id}`}
+                          onClick={() => setOpen(false)}
+                          className="block rounded-lg px-2 py-1.5 font-medium hover:bg-[var(--surface)]"
+                        >
+                          {m.teamA.shortName} vs {m.teamB.shortName} • {m.competition.shortName}
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+                  {results.players.length === 0 &&
+                    results.teams.length === 0 &&
+                    results.matches.length === 0 && (
+                      <p className="px-2 py-2 text-[var(--text-muted)]">No results found.</p>
+                    )}
                 </div>
               )}
             </div>
-          )}
-        </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
-            className="rounded-lg border p-2 transition hover:opacity-80"
-            style={{ borderColor: "var(--border)", backgroundColor: "var(--surface-muted)" }}
-          >
-            {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-          </button>
-
-          {user ? (
-            <div className="flex items-center gap-2">
-              <Link
-                href="/onboarding"
-                title="Personalize experience"
-                className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition hover:opacity-80"
-                style={{ borderColor: "var(--border)", backgroundColor: "var(--surface-muted)" }}
-              >
-                <SlidersHorizontal className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
-                <span className="hidden sm:inline">Personalize</span>
-              </Link>
-              <div
-                className="hidden sm:flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs"
-                style={{ borderColor: "var(--border)", backgroundColor: "var(--surface-muted)" }}
-              >
-                <UserIcon className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
-                <span className="font-medium">{user.displayName}</span>
-              </div>
-              <button
-                type="button"
-                onClick={logout}
-                aria-label="Sign out"
-                className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition hover:opacity-80"
-                style={{ borderColor: "var(--border)" }}
-              >
-                <LogOut className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          ) : (
-            <div className="flex items-center gap-2">
-              <Link
-                href="/login"
-                className="rounded-lg border px-3 py-1.5 text-xs font-medium transition hover:opacity-80"
-                style={{ borderColor: "var(--border)" }}
-              >
-                Sign in
-              </Link>
-              <Link
-                href="/register"
-                className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white transition hover:opacity-90"
-                style={{ backgroundColor: "var(--accent)" }}
-              >
-                Join Free
-              </Link>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Mobile Navigation */}
-      <div
-        className="flex md:hidden items-center justify-around border-t px-2 py-1.5 text-xs"
-        style={{ borderColor: "var(--border)" }}
-      >
-        {navLinks.map((link) => {
-          const active = pathname === link.href;
-          return (
             <Link
-              key={link.href}
-              href={link.href}
-              className="rounded-md px-2.5 py-1 font-medium"
-              style={{
-                color: active ? "var(--accent)" : "var(--text-muted)",
-              }}
+              href="/notifications"
+              aria-label="Notifications"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)] hover:text-[var(--text)]"
             >
-              {link.label}
+              <Bell className="h-4 w-4" />
             </Link>
-          );
-        })}
-      </div>
-    </header>
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label="Toggle color theme"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)] hover:text-[var(--text)] cursor-pointer"
+            >
+              {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+
+            {user ? (
+              <div className="hidden sm:flex items-center gap-1.5">
+                <Link
+                  href="/profile"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-semibold hover:border-[var(--accent)]"
+                >
+                  <UserIcon className="h-3.5 w-3.5 text-[var(--accent)]" />
+                  <span className="max-w-[90px] truncate">{user.displayName}</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => logout()}
+                  aria-label="Sign out"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)] hover:text-rose-400 cursor-pointer"
+                >
+                  <LogOut className="h-4 w-4" />
+                </button>
+              </div>
+            ) : (
+              <div className="hidden sm:flex items-center gap-1.5">
+                <Link
+                  href="/login"
+                  className="inline-flex h-9 items-center rounded-xl border border-[var(--border)] px-3 text-xs font-semibold hover:bg-[var(--surface-elevated)]"
+                >
+                  Log in
+                </Link>
+                <Link
+                  href="/signup"
+                  className="inline-flex h-9 items-center rounded-xl bg-[var(--accent)] px-3 text-xs font-bold text-[var(--accent-foreground)] hover:brightness-105"
+                >
+                  Sign up
+                </Link>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-label="Toggle menu"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] lg:hidden cursor-pointer"
+            >
+              {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            </button>
+          </div>
+        </div>
+
+        {/* Mobile / Tablet Drawer */}
+        {mobileMenuOpen && (
+          <div className="border-t border-[var(--border)] bg-[var(--bg-secondary)] px-4 py-4 lg:hidden space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              {primaryLinks.map((l) => (
+                <Link
+                  key={l.href}
+                  href={l.href}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs font-semibold"
+                >
+                  {l.label}
+                </Link>
+              ))}
+              <Link
+                href="/data-quality"
+                onClick={() => setMobileMenuOpen(false)}
+                className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs font-semibold"
+              >
+                Data Quality
+              </Link>
+              {user?.role === "ADMIN" && (
+                <Link
+                  href="/admin"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-400"
+                >
+                  Admin
+                </Link>
+              )}
+            </div>
+            <div className="flex items-center gap-2 pt-2 border-t border-[var(--border)]">
+              {user ? (
+                <>
+                  <Link
+                    href="/profile"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex-1 rounded-xl border border-[var(--border)] py-2 text-center text-xs font-semibold"
+                  >
+                    Profile ({user.displayName})
+                  </Link>
+                  <button
+                    onClick={() => {
+                      logout();
+                      setMobileMenuOpen(false);
+                    }}
+                    className="rounded-xl border border-rose-500/30 px-4 py-2 text-xs font-semibold text-rose-400"
+                  >
+                    Log out
+                  </button>
+                </>
+              ) : (
+                <>
+                  <Link
+                    href="/login"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex-1 rounded-xl border border-[var(--border)] py-2 text-center text-xs font-semibold"
+                  >
+                    Log in
+                  </Link>
+                  <Link
+                    href="/signup"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex-1 rounded-xl bg-[var(--accent)] py-2 text-center text-xs font-bold text-[var(--accent-foreground)]"
+                  >
+                    Sign up
+                  </Link>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </header>
+      <MobileBottomNav />
+    </>
   );
 }
