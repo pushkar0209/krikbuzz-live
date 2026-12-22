@@ -149,7 +149,7 @@ export function Navbar() {
 
           <div className="flex items-center gap-2 shrink-0">
             {/* Search */}
-            <div ref={searchRef} className="relative hidden xl:block w-36 2xl:w-52">
+            <div ref={searchRef} className="relative hidden 2xl:block w-52">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
               <input
                 type="search"
