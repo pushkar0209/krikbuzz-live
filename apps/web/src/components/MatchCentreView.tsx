@@ -357,7 +357,10 @@ export function MatchCentreView({
       : "0.00";
 
   const overChartData = (() => {
-    const deliveries = activeInnings?.deliveries ?? [];
+    const deliveries =
+      activeInnings?.deliveries && activeInnings.deliveries.length > 0
+        ? activeInnings.deliveries
+        : balls.filter((b) => b.inningsNumber === activeInnings?.inningsNumber);
     const byOver = new Map<number, { runs: number; wickets: number }>();
     for (const d of deliveries) {
       const cur = byOver.get(d.overNumber) ?? { runs: 0, wickets: 0 };
