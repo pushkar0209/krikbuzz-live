@@ -32,6 +32,7 @@ import {
   TeamCrest,
 } from "./ui/Primitives";
 import { OverRunChart } from "./match/OverRunChart";
+import { WormChart, type WormPoint } from "./match/WormChart";
 
 export type MatchTab = "overview" | "scorecard" | "commentary" | "statistics" | "predictions" | "chat";
 
@@ -108,6 +109,36 @@ interface PredictionRow {
   isAdjacent: boolean;
 }
 
+interface MatchAnalytics {
+  winProbability: {
+    teamAPct: number;
+    teamBPct: number;
+    projectedScore: number | null;
+    parScore: number | null;
+  };
+  worm: WormPoint[];
+  boundarySummary: Array<{
+    inningsNumber: number;
+    fours: number;
+    sixes: number;
+    dots: number;
+    totalDeliveries: number;
+  }>;
+  headToHead: {
+    totalPlayed: number;
+    teamA: { shortName: string; wins: number };
+    teamB: { shortName: string; wins: number };
+    noResultOrTie: number;
+  };
+}
+
+interface WinnerPoll {
+  totalVotes: number;
+  teamA: { id: string; shortName: string; votes: number; pct: number };
+  teamB: { id: string; shortName: string; votes: number; pct: number };
+  myVoteTeamId: string | null;
+}
+
 const SUGGESTED_QUESTIONS = [
   "Who is the top scorer?",
   "Who is the best bowler?",
@@ -154,6 +185,11 @@ export function MatchCentreView({
   const [askAnswer, setAskAnswer] = useState<{ answer: string; provider: string } | null>(null);
   const [askLoading, setAskLoading] = useState(false);
 
+  // Advanced Cricket Analytics, Poll & Commentary Filter
+  const [analytics, setAnalytics] = useState<MatchAnalytics | null>(null);
+  const [winnerPoll, setWinnerPoll] = useState<WinnerPoll | null>(null);
+  const [commFilter, setCommFilter] = useState<"ALL" | "WICKETS" | "BOUNDARIES" | "SIXES" | "EXTRAS">("ALL");
+
   const isLive = match?.status === "LIVE" || matchId === "demo" || matchId === "demo-2";
   const { connected, balls, commentaries, chatMessages, setChatMessages } = useMatchSocket(
     matchId,
@@ -194,9 +230,19 @@ export function MatchCentreView({
       .catch(() => {});
   };
 
+  const loadAnalyticsAndPoll = () => {
+    apiFetch<MatchAnalytics>(`/api/matches/${matchId}/analytics`)
+      .then(setAnalytics)
+      .catch(() => {});
+    apiFetch<WinnerPoll>(`/api/matches/${matchId}/winner-prediction`, { token: accessToken })
+      .then(setWinnerPoll)
+      .catch(() => {});
+  };
+
   useEffect(() => {
     loadMatch();
     loadPredictions();
+    loadAnalyticsAndPoll();
     apiFetch<{ messages: typeof chatMessages }>(`/api/matches/${matchId}/chat`)
       .then((res) => setChatMessages(res.messages))
       .catch(() => {});
@@ -209,6 +255,9 @@ export function MatchCentreView({
           setMatch(res.match);
           localStorage.setItem(`kb_cached_match_${matchId}`, JSON.stringify(res.match));
         })
+        .catch(() => {});
+      apiFetch<MatchAnalytics>(`/api/matches/${matchId}/analytics`)
+        .then(setAnalytics)
         .catch(() => {});
     }
   }, [balls.length, matchId]);
@@ -284,6 +333,38 @@ export function MatchCentreView({
     toast({ type: "success", title: "Report submitted", message: "Moderators will review this message." });
   };
 
+  const reactChat = async (msgId: string, emoji: "🔥" | "👏" | "🏏" | "🤯") => {
+    if (!accessToken) {
+      toast({ type: "info", title: "Log in required", message: "Sign in to react to messages." });
+      return;
+    }
+    try {
+      const res = await apiFetch<{ reactions: Record<string, number> }>(
+        `/api/matches/${matchId}/chat/${msgId}/react`,
+        { method: "POST", token: accessToken, body: JSON.stringify({ emoji }) }
+      );
+      setChatMessages((prev) =>
+        prev.map((m) => (m.id === msgId ? { ...m, reactions: res.reactions } : m))
+      );
+    } catch {
+      // ignore
+    }
+  };
+
+  const voteWinner = async (teamId: string) => {
+    if (!accessToken) {
+      toast({ type: "info", title: "Log in required", message: "Sign in to vote in the match poll." });
+      return;
+    }
+    await apiFetch(`/api/matches/${matchId}/winner-prediction`, {
+      method: "POST",
+      token: accessToken,
+      body: JSON.stringify({ teamId }),
+    });
+    toast({ type: "success", title: "Vote recorded" });
+    loadAnalyticsAndPoll();
+  };
+
   const askMatch = async (qOverride?: string) => {
     const q = (qOverride ?? askInput).trim();
     if (!q) return;
@@ -349,6 +430,13 @@ export function MatchCentreView({
   ];
 
   const recentBalls = [...balls].reverse().slice(0, 18);
+  const filteredBalls = recentBalls.filter((b) => {
+    if (commFilter === "WICKETS") return b.isWicket;
+    if (commFilter === "BOUNDARIES") return b.isFour || b.isSix;
+    if (commFilter === "SIXES") return b.isSix;
+    if (commFilter === "EXTRAS") return b.extrasRuns > 0;
+    return true;
+  });
   const activeInnings = match.innings[selectedInningsIdx] ?? match.innings[0];
   const latestInnings = match.innings[match.innings.length - 1];
   const crr =
@@ -456,6 +544,11 @@ export function MatchCentreView({
             <span className="text-[var(--text-muted)]">
               CRR: <strong className="text-[var(--text)] tabular-nums">{crr}</strong>
             </span>
+            {analytics?.winProbability.projectedScore && (
+              <span className="text-[var(--text-muted)]">
+                Projected: <strong className="text-[var(--accent)] tabular-nums">{analytics.winProbability.projectedScore}</strong>
+              </span>
+            )}
             {match.outcomeText && (
               <span className="font-semibold text-[var(--accent-emerald)]">{match.outcomeText}</span>
             )}
@@ -490,6 +583,31 @@ export function MatchCentreView({
             </div>
           )}
         </div>
+
+        {/* Live Win Probability Bar (CREX / ESPNcricinfo style) */}
+        {analytics && (
+          <div className="mt-4 pt-3 border-t border-[var(--border)] space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] font-bold">
+              <span className="text-[var(--accent-emerald)]">
+                {match.teamA.shortName} {analytics.winProbability.teamAPct}%
+              </span>
+              <span className="uppercase tracking-wider text-[var(--text-muted)]">Win Probability</span>
+              <span className="text-[var(--info)]">
+                {analytics.winProbability.teamBPct}% {match.teamB.shortName}
+              </span>
+            </div>
+            <div className="flex h-2 w-full overflow-hidden rounded-full bg-[var(--surface-elevated)]">
+              <div
+                className="bg-emerald-500 transition-all duration-500"
+                style={{ width: `${analytics.winProbability.teamAPct}%` }}
+              />
+              <div
+                className="bg-sky-500 transition-all duration-500"
+                style={{ width: `${analytics.winProbability.teamBPct}%` }}
+              />
+            </div>
+          </div>
+        )}
       </Card>
 
       {/* Match Navigation Tabs */}
@@ -623,18 +741,33 @@ export function MatchCentreView({
 
           {(tab === "overview" || tab === "commentary") && (
             <Card className="p-5 space-y-4">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-lg font-bold">Ball-by-Ball Commentary</h2>
-                <Badge variant="info">AI + Telemetry</Badge>
+                <div className="flex flex-wrap gap-1">
+                  {(["ALL", "WICKETS", "BOUNDARIES", "SIXES", "EXTRAS"] as const).map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      onClick={() => setCommFilter(f)}
+                      className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                        commFilter === f
+                          ? "bg-[var(--accent)] text-[var(--accent-foreground)]"
+                          : "border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text)]"
+                      }`}
+                    >
+                      {f === "ALL" ? "All" : f === "WICKETS" ? "Wickets" : f === "BOUNDARIES" ? "4s/6s" : f === "SIXES" ? "Sixes" : "Extras"}
+                    </button>
+                  ))}
+                </div>
               </div>
-              {recentBalls.length === 0 ? (
+              {filteredBalls.length === 0 ? (
                 <EmptyState
-                  title="No live commentary frames yet"
+                  title="No commentary frames match this filter"
                   description="Ball-by-ball updates stream automatically for live matches."
                 />
               ) : (
                 <div className="space-y-2.5" aria-live="polite">
-                  {recentBalls.map((b) => (
+                  {filteredBalls.map((b) => (
                     <div
                       key={b.seq}
                       className={`rounded-xl border p-3.5 text-sm ${
@@ -672,6 +805,55 @@ export function MatchCentreView({
                 </p>
                 <OverRunChart data={overChartData} />
               </div>
+
+              {analytics && (
+                <div className="border-t border-[var(--border)] pt-5">
+                  <h3 className="text-base font-bold">Worm Chart (Cumulative Runs)</h3>
+                  <p className="text-xs text-[var(--text-muted)] mb-3">
+                    Innings comparison over-by-over
+                  </p>
+                  <WormChart
+                    data={analytics.worm}
+                    teamAName={match.teamA.shortName}
+                    teamBName={match.teamB.shortName}
+                  />
+                </div>
+              )}
+
+              {analytics && analytics.boundarySummary.length > 0 && (
+                <div className="border-t border-[var(--border)] pt-4 grid gap-3 sm:grid-cols-2">
+                  {analytics.boundarySummary.map((bs) => (
+                    <div key={bs.inningsNumber} className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-xs space-y-1">
+                      <p className="font-bold text-[var(--accent)]">Innings {bs.inningsNumber} Boundaries</p>
+                      <p className="text-[var(--text-muted)]">
+                        4s: <strong className="text-[var(--text)]">{bs.fours}</strong> • 6s:{" "}
+                        <strong className="text-[var(--text)]">{bs.sixes}</strong> • Dots:{" "}
+                        <strong className="text-[var(--text)]">{bs.dots}</strong> ({bs.totalDeliveries} balls)
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {analytics && (
+                <div className="border-t border-[var(--border)] pt-4 space-y-2">
+                  <h3 className="text-base font-bold">Head-to-Head ({match.teamA.shortName} vs {match.teamB.shortName})</h3>
+                  <div className="grid grid-cols-3 gap-3 text-center">
+                    <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3">
+                      <p className="text-lg font-extrabold text-[var(--accent-emerald)]">{analytics.headToHead.teamA.wins}</p>
+                      <p className="text-[11px] text-[var(--text-muted)]">{match.teamA.shortName} Wins</p>
+                    </div>
+                    <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3">
+                      <p className="text-lg font-extrabold">{analytics.headToHead.totalPlayed}</p>
+                      <p className="text-[11px] text-[var(--text-muted)]">Played</p>
+                    </div>
+                    <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3">
+                      <p className="text-lg font-extrabold text-[var(--info)]">{analytics.headToHead.teamB.wins}</p>
+                      <p className="text-[11px] text-[var(--text-muted)]">{match.teamB.shortName} Wins</p>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <div className="border-t border-[var(--border)] pt-4 space-y-3">
                 <h3 className="text-base font-bold">Fall of Wickets</h3>
@@ -821,6 +1003,21 @@ export function MatchCentreView({
                             </span>
                           </div>
                           <p className="text-sm text-[var(--text)] break-words">{m.content}</p>
+                          <div className="mt-1 flex items-center gap-1.5">
+                            {(["🔥", "👏", "🏏", "🤯"] as const).map((em) => {
+                              const count = (m.reactions as Record<string, number> | undefined)?.[em] ?? 0;
+                              return (
+                                <button
+                                  key={em}
+                                  type="button"
+                                  onClick={() => reactChat(m.id, em)}
+                                  className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 text-[10px] hover:border-[var(--accent)] cursor-pointer"
+                                >
+                                  {em} {count > 0 ? count : ""}
+                                </button>
+                              );
+                            })}
+                          </div>
                         </div>
                       </div>
                       <button
@@ -900,6 +1097,36 @@ export function MatchCentreView({
               </div>
             )}
           </Card>
+
+          {/* Match Winner Fan Poll */}
+          {winnerPoll && (
+            <Card className="p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="font-bold text-sm">Who Will Win?</h3>
+                <span className="text-[11px] text-[var(--text-muted)]">{winnerPoll.totalVotes} votes</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {[winnerPoll.teamA, winnerPoll.teamB].map((t) => {
+                  const selected = winnerPoll.myVoteTeamId === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => voteWinner(t.id)}
+                      className={`rounded-xl border p-3 text-left transition cursor-pointer ${
+                        selected
+                          ? "border-[var(--accent)] bg-[var(--accent)]/15"
+                          : "border-[var(--border)] bg-[var(--bg)] hover:border-[var(--accent)]/50"
+                      }`}
+                    >
+                      <p className="font-extrabold text-sm">{t.shortName}</p>
+                      <p className="text-xs text-[var(--text-muted)] tabular-nums">{t.pct}% ({t.votes})</p>
+                    </button>
+                  );
+                })}
+              </div>
+            </Card>
+          )}
         </div>
       </div>
     </div>

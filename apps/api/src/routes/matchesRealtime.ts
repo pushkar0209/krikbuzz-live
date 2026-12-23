@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "@krikbuzz/db";
+import { calculateWinProbability } from "@krikbuzz/cricket-engine";
 import { authenticate, optionalAuth, requireRole, type AuthenticatedRequest } from "../middleware/auth.js";
 import { AppError } from "../middleware/errorHandler.js";
 import { getRedisClient } from "../config/redis.js";
@@ -360,6 +361,245 @@ router.post("/matches/:id/chat/:msgId/report", authenticate, async (req: Authent
       },
     });
     res.status(201).json({ report });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/matches/:id/chat/:msgId/react
+router.post("/matches/:id/chat/:msgId/react", authenticate, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const { emoji } = z.object({ emoji: z.enum(["🔥", "👏", "🏏", "🤯"]) }).parse(req.body);
+    const msgId = String(req.params.msgId);
+    const msg = await prisma.chatMessage.findUnique({ where: { id: msgId } });
+    if (!msg) throw new AppError(404, "MESSAGE_NOT_FOUND", "Chat message not found");
+
+    const current = (msg.reactions as Record<string, number> | null) ?? {};
+    const updatedReactions = { ...current, [emoji]: (current[emoji] ?? 0) + 1 };
+    const updated = await prisma.chatMessage.update({
+      where: { id: msgId },
+      data: { reactions: updatedReactions },
+    });
+
+    res.json({ reactions: updated.reactions });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET & POST /api/matches/:id/winner-prediction
+router.get("/matches/:id/winner-prediction", optionalAuth, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const matchId = String(req.params.id);
+    const [match, votes, myVote] = await Promise.all([
+      prisma.match.findUnique({
+        where: { id: matchId },
+        select: { teamAId: true, teamBId: true, teamA: { select: { shortName: true } }, teamB: { select: { shortName: true } } },
+      }),
+      prisma.matchWinnerPrediction.groupBy({
+        by: ["predictedTeamId"],
+        where: { matchId },
+        _count: { id: true },
+      }),
+      req.user
+        ? prisma.matchWinnerPrediction.findUnique({
+            where: { userId_matchId: { userId: req.user.sub, matchId } },
+          })
+        : Promise.resolve(null),
+    ]);
+    if (!match) throw new AppError(404, "MATCH_NOT_FOUND", "Match not found");
+
+    const countA = votes.find((v) => v.predictedTeamId === match.teamAId)?._count.id ?? 0;
+    const countB = votes.find((v) => v.predictedTeamId === match.teamBId)?._count.id ?? 0;
+    const total = countA + countB;
+    res.json({
+      totalVotes: total,
+      teamA: { id: match.teamAId, shortName: match.teamA.shortName, votes: countA, pct: total > 0 ? Math.round((countA / total) * 100) : 50 },
+      teamB: { id: match.teamBId, shortName: match.teamB.shortName, votes: countB, pct: total > 0 ? Math.round((countB / total) * 100) : 50 },
+      myVoteTeamId: myVote?.predictedTeamId ?? null,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/matches/:id/winner-prediction", authenticate, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const matchId = String(req.params.id);
+    const { teamId } = z.object({ teamId: z.string().min(1) }).parse(req.body);
+    const vote = await prisma.matchWinnerPrediction.upsert({
+      where: { userId_matchId: { userId: req.user!.sub, matchId } },
+      update: { predictedTeamId: teamId },
+      create: { userId: req.user!.sub, matchId, predictedTeamId: teamId },
+    });
+    res.status(201).json({ vote });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/matches/:id/analytics (Win Probability, Worm Chart, Boundaries, Head-to-Head)
+router.get("/matches/:id/analytics", async (req, res, next) => {
+  try {
+    const matchId = String(req.params.id);
+    const match = await prisma.match.findUnique({
+      where: { id: matchId },
+      include: {
+        teamA: { select: { id: true, name: true, shortName: true } },
+        teamB: { select: { id: true, name: true, shortName: true } },
+        innings: {
+          orderBy: { inningsNumber: "asc" },
+          include: {
+            deliveries: {
+              orderBy: { sequenceNo: "asc" },
+              select: { overNumber: true, totalRuns: true, isFour: true, isSix: true, isDot: true, wides: true, noballs: true },
+            },
+          },
+        },
+      },
+    });
+    if (!match) throw new AppError(404, "MATCH_NOT_FOUND", "Match not found");
+
+    const latestInn = match.innings[match.innings.length - 1];
+    let winProbability = { teamAPct: 50, teamBPct: 50, projectedScore: null as number | null, parScore: null as number | null };
+    if (latestInn) {
+      if (match.status === "COMPLETED" && match.winnerTeamId) {
+        winProbability = {
+          teamAPct: match.winnerTeamId === match.teamAId ? 100 : 0,
+          teamBPct: match.winnerTeamId === match.teamBId ? 100 : 0,
+          projectedScore: null,
+          parScore: null,
+        };
+      } else {
+        const legalBalls = latestInn.deliveries.filter((d) => d.wides === 0 && d.noballs === 0).length;
+        winProbability = calculateWinProbability({
+          inningsNumber: latestInn.inningsNumber,
+          totalRuns: latestInn.totalRuns,
+          totalWickets: latestInn.totalWickets,
+          legalBalls,
+          oversLimit: match.oversLimit,
+          ballsPerOver: match.ballsPerOver,
+          targetRuns: latestInn.targetRuns,
+        });
+      }
+    }
+
+    // Worm chart & boundary summary per innings
+    const wormMap = new Map<number, { over: string; inn1?: number; inn2?: number }>();
+    const boundarySummary = match.innings.map((inn) => {
+      let fours = 0;
+      let sixes = 0;
+      let dots = 0;
+      let cumRuns = 0;
+      const byOver = new Map<number, number>();
+      for (const d of inn.deliveries) {
+        if (d.isFour) fours += 1;
+        if (d.isSix) sixes += 1;
+        if (d.isDot) dots += 1;
+        byOver.set(d.overNumber, (byOver.get(d.overNumber) ?? 0) + d.totalRuns);
+      }
+      for (const ov of Array.from(byOver.keys()).sort((a, b) => a - b)) {
+        cumRuns += byOver.get(ov)!;
+        const point = wormMap.get(ov) ?? { over: `Ov ${ov + 1}` };
+        if (inn.inningsNumber === 1) point.inn1 = cumRuns;
+        if (inn.inningsNumber === 2) point.inn2 = cumRuns;
+        wormMap.set(ov, point);
+      }
+      return {
+        inningsNumber: inn.inningsNumber,
+        fours,
+        sixes,
+        dots,
+        totalDeliveries: inn.deliveries.length,
+      };
+    });
+
+    // Head-to-Head from verified DB matches
+    const h2hMatches = await prisma.match.findMany({
+      where: {
+        status: "COMPLETED",
+        OR: [
+          { teamAId: match.teamAId, teamBId: match.teamBId },
+          { teamAId: match.teamBId, teamBId: match.teamAId },
+        ],
+      },
+      orderBy: { startDate: "desc" },
+      take: 10,
+      select: { id: true, startDate: true, winnerTeamId: true, outcomeText: true },
+    });
+
+    const teamAWins = h2hMatches.filter((m) => m.winnerTeamId === match.teamAId).length;
+    const teamBWins = h2hMatches.filter((m) => m.winnerTeamId === match.teamBId).length;
+
+    res.json({
+      winProbability,
+      worm: Array.from(wormMap.entries()).sort((a, b) => a[0] - b[0]).map(([, v]) => v),
+      boundarySummary,
+      headToHead: {
+        totalPlayed: h2hMatches.length,
+        teamA: { ...match.teamA, wins: teamAWins },
+        teamB: { ...match.teamB, wins: teamBWins },
+        noResultOrTie: h2hMatches.length - teamAWins - teamBWins,
+        recent: h2hMatches.slice(0, 5),
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/competitions/:key/standings
+router.get("/competitions/:key/standings", async (req, res, next) => {
+  try {
+    const key = String(req.params.key);
+    const comp = await prisma.competition.findUnique({ where: { key } });
+    if (!comp) throw new AppError(404, "COMPETITION_NOT_FOUND", "Competition not found");
+
+    const matches = await prisma.match.findMany({
+      where: { competitionId: comp.id, status: { in: ["COMPLETED", "NO_RESULT"] } },
+      include: {
+        teamA: { select: { id: true, name: true, shortName: true } },
+        teamB: { select: { id: true, name: true, shortName: true } },
+      },
+    });
+
+    const table = new Map<
+      string,
+      { teamId: string; name: string; shortName: string; played: number; won: number; lost: number; nr: number; points: number }
+    >();
+
+    const ensureRow = (t: { id: string; name: string; shortName: string }) => {
+      let row = table.get(t.id);
+      if (!row) {
+        row = { teamId: t.id, name: t.name, shortName: t.shortName, played: 0, won: 0, lost: 0, nr: 0, points: 0 };
+        table.set(t.id, row);
+      }
+      return row;
+    };
+
+    for (const m of matches) {
+      const rA = ensureRow(m.teamA);
+      const rB = ensureRow(m.teamB);
+      rA.played += 1;
+      rB.played += 1;
+      if (m.winnerTeamId === m.teamAId) {
+        rA.won += 1;
+        rA.points += 2;
+        rB.lost += 1;
+      } else if (m.winnerTeamId === m.teamBId) {
+        rB.won += 1;
+        rB.points += 2;
+        rA.lost += 1;
+      } else {
+        rA.nr += 1;
+        rB.nr += 1;
+        rA.points += 1;
+        rB.points += 1;
+      }
+    }
+
+    const standings = Array.from(table.values()).sort((a, b) => b.points - a.points || b.won - a.won);
+    res.json({ competition: comp, standings });
   } catch (err) {
     next(err);
   }

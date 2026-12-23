@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   calculateRequiredRunRate,
   calculateRunRate,
+  calculateWinProbability,
   getFormatOversLimit,
   getPredictionBucket,
   isLegalDelivery,
@@ -142,5 +143,28 @@ describe("Cricket Domain Engine", () => {
     expect(result.partnerships[0].runs).toBe(6);
     expect(result.bowlers[0].wickets).toBe(1);
     expect(result.bowlers[0].runsConceded).toBe(6);
+  });
+
+  it("calculates deterministic win probability and projected score", () => {
+    const inn1 = calculateWinProbability({
+      inningsNumber: 1,
+      totalRuns: 90,
+      totalWickets: 1,
+      legalBalls: 60,
+      oversLimit: 20,
+    });
+    expect(inn1.teamAPct + inn1.teamBPct).toBe(100);
+    expect(inn1.projectedScore).toBeGreaterThan(150);
+
+    const inn2Won = calculateWinProbability({
+      inningsNumber: 2,
+      totalRuns: 170,
+      totalWickets: 4,
+      legalBalls: 110,
+      oversLimit: 20,
+      targetRuns: 165,
+    });
+    expect(inn2Won.teamBPct).toBe(100);
+    expect(inn2Won.teamAPct).toBe(0);
   });
 });

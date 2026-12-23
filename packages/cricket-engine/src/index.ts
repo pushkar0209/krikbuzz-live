@@ -423,3 +423,75 @@ export function reconstructInnings(
     isComplete: isAllOut || isOversDone || isTargetChased,
   };
 }
+
+export interface WinProbabilityResult {
+  teamAPct: number;
+  teamBPct: number;
+  projectedScore: number | null;
+  parScore: number | null;
+}
+
+/**
+ * Deterministic cricket win-probability & projected-score calculator
+ * based on runs, wickets in hand, overs remaining, and target.
+ */
+export function calculateWinProbability(params: {
+  inningsNumber: number;
+  totalRuns: number;
+  totalWickets: number;
+  legalBalls: number;
+  oversLimit: number | null;
+  ballsPerOver?: number;
+  targetRuns?: number | null;
+}): WinProbabilityResult {
+  const ballsPerOver = params.ballsPerOver ?? 6;
+  const oversLimit = params.oversLimit ?? 20;
+  const maxBalls = oversLimit * ballsPerOver;
+  const remainingBalls = Math.max(0, maxBalls - params.legalBalls);
+  const wicketsInHand = Math.max(0, 10 - params.totalWickets);
+
+  const crr = params.legalBalls > 0 ? (params.totalRuns * ballsPerOver) / params.legalBalls : 7.5;
+  const projectedScore =
+    params.inningsNumber === 1
+      ? Math.round(params.totalRuns + (crr * (remainingBalls / ballsPerOver) * (0.65 + 0.035 * wicketsInHand)))
+      : null;
+
+  if (params.inningsNumber === 1) {
+    // Compare current projected score against format par (~165 for T20, ~275 for ODI)
+    const parTotal = oversLimit <= 20 ? 165 : 275;
+    const parAtPoint = Math.round((parTotal * params.legalBalls) / Math.max(1, maxBalls));
+    const delta = (projectedScore ?? parTotal) - parTotal;
+    const rawA = 50 + Math.max(-35, Math.min(35, delta * 0.45));
+    const teamAPct = Math.round(rawA);
+    return {
+      teamAPct,
+      teamBPct: 100 - teamAPct,
+      projectedScore,
+      parScore: parAtPoint,
+    };
+  }
+
+  // Chasing (Innings 2): Team B is batting
+  const target = params.targetRuns ?? 165;
+  const runsNeeded = target - params.totalRuns;
+  if (runsNeeded <= 0) {
+    return { teamAPct: 0, teamBPct: 100, projectedScore: null, parScore: target };
+  }
+  if (remainingBalls <= 0 || wicketsInHand <= 0) {
+    return { teamAPct: 100, teamBPct: 0, projectedScore: null, parScore: target };
+  }
+
+  const rrr = (runsNeeded * ballsPerOver) / remainingBalls;
+  const parRrr = oversLimit <= 20 ? 8.5 : 5.6;
+  const rrrAdvantage = (parRrr - rrr) * 6.5;
+  const wicketBonus = (wicketsInHand - 5) * 3.5;
+  const rawB = Math.max(5, Math.min(95, 50 + rrrAdvantage + wicketBonus));
+  const teamBPct = Math.round(rawB);
+  return {
+    teamAPct: 100 - teamBPct,
+    teamBPct,
+    projectedScore: null,
+    parScore: Math.round((target * params.legalBalls) / Math.max(1, maxBalls)),
+  };
+}
+
