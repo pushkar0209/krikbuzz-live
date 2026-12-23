@@ -1,13 +1,13 @@
 @import "tailwindcss";
 
 :root {
-  --bg: #f4f7f6;
+  --bg: #f1f5f9;
   --bg-secondary: #ffffff;
   --surface: #ffffff;
-  --surface-elevated: #eef2f6;
-  --surface-muted: #e6ecf2;
-  --border: #d8e1eb;
-  --text: #0b1120;
+  --surface-elevated: #f8fafc;
+  --surface-muted: #e2e8f0;
+  --border: #cbd5e1;
+  --text: #0f172a;
   --text-muted: #475569;
   --accent: #059669;
   --accent-foreground: #ffffff;
@@ -19,20 +19,20 @@
 }
 
 .dark {
-  --bg: #080b12;
-  --bg-secondary: #0e1420;
-  --surface: #141c29;
-  --surface-elevated: #1b2636;
-  --surface-muted: #1b2636;
-  --border: #263244;
+  --bg: #060911;
+  --bg-secondary: #0b101b;
+  --surface: #111827;
+  --surface-elevated: #182235;
+  --surface-muted: #1e293b;
+  --border: #243247;
   --text: #f8fafc;
   --text-muted: #94a3b8;
   --accent: #b7f34a;
-  --accent-foreground: #080b12;
+  --accent-foreground: #060911;
   --accent-emerald: #34d399;
-  --danger: #f87171;
+  --danger: #fb7185;
   --warning: #fbbf24;
-  --info: #60a5fa;
+  --info: #38bdf8;
   --gold: #fbbf24;
 }
 
@@ -47,8 +47,19 @@ body {
   overflow-x: hidden;
 }
 
+.dark body {
+  background-image:
+    radial-gradient(ellipse 80% 45% at 50% -10%, rgba(16, 185, 129, 0.14), transparent 70%),
+    radial-gradient(ellipse 50% 35% at 90% 10%, rgba(56, 189, 248, 0.08), transparent 65%);
+  background-attachment: fixed;
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.broadcast-glow {
+  box-shadow: 0 0 0 1px rgba(183, 243, 74, 0.18), 0 18px 45px -20px rgba(16, 185, 129, 0.35);
 }
 
 /* Custom subtle scrollbars */

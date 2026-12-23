@@ -117,6 +117,17 @@ export default function HomePage() {
 
   const liveMatches = liveQuery.data?.matches ?? [];
   const featuredLive = liveMatches[0] ?? null;
+
+  const featuredAnalyticsQuery = useQuery({
+    queryKey: ["featured-analytics", featuredLive?.id],
+    enabled: Boolean(featuredLive?.id),
+    queryFn: () =>
+      apiFetch<{
+        winProbability: { teamAPct: number; teamBPct: number; projectedScore: number | null };
+      }>(`/api/matches/${featuredLive!.id}/analytics`),
+    refetchInterval: 10_000,
+  });
+
   const upcomingMatches = upcomingQuery.data?.matches ?? [];
   const completedMatches = completedQuery.data?.matches ?? [];
   const competitions = compsQuery.data?.competitions ?? [];
@@ -161,37 +172,41 @@ export default function HomePage() {
           transition={{ duration: 0.22 }}
           className="grid gap-6 lg:grid-cols-12"
         >
-          <Card className="lg:col-span-7 p-6 sm:p-8 flex flex-col justify-between bg-[var(--surface)]">
-            <div>
+          <Card className="lg:col-span-7 p-6 sm:p-8 flex flex-col justify-between relative overflow-hidden">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-emerald-500/15 blur-3xl"
+            />
+            <div className="relative">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="success">Every Ball. Every Fan. Every Moment.</Badge>
                 {totals && (
-                  <Badge variant="default">
+                  <Badge variant="info">
                     {totals.matches.toLocaleString()} Matches • {totals.deliveries.toLocaleString()} Balls
                   </Badge>
                 )}
               </div>
-              <h1 className="mt-4 text-3xl sm:text-4xl font-extrabold tracking-tight text-[var(--text)]">
-                Real-Time Cricket Intelligence &amp; Fan Arena
+              <h1 className="mt-4 text-3xl sm:text-5xl font-extrabold tracking-tight leading-[1.1] text-[var(--text)]">
+                Real-Time Cricket <span className="text-[var(--accent)]">Intelligence</span> &amp; Fan Arena
               </h1>
               <p className="mt-3 max-w-xl text-sm sm:text-base text-[var(--text-muted)]">
                 Follow live ball-by-ball telemetry over WebSockets, explore verified Cricsheet career
                 records, lock over predictions, and ask database-grounded AI about every delivery.
               </p>
             </div>
-            <div className="mt-6 flex flex-wrap gap-3">
-              <Link href="/matches/live">
-                <Button size="lg">
+            <div className="relative mt-6 flex flex-wrap gap-2.5 sm:gap-3">
+              <Link href="/matches/live" className="w-full sm:w-auto">
+                <Button size="lg" className="w-full sm:w-auto">
                   <Radio className="h-4 w-4" /> Open Live Match Centre
                 </Button>
               </Link>
-              <Link href="/arena">
-                <Button variant="secondary" size="lg">
-                  <Target className="h-4 w-4" /> Play Predictions
+              <Link href="/arena" className="flex-1 sm:flex-initial">
+                <Button variant="secondary" size="lg" className="w-full">
+                  <Target className="h-4 w-4" /> Predictions
                 </Button>
               </Link>
-              <Link href="/ai">
-                <Button variant="outline" size="lg">
+              <Link href="/ai" className="flex-1 sm:flex-initial">
+                <Button variant="outline" size="lg" className="w-full">
                   <Sparkles className="h-4 w-4" /> AI Studio
                 </Button>
               </Link>
@@ -199,7 +214,7 @@ export default function HomePage() {
           </Card>
 
           {/* Featured Live Match Spotlight */}
-          <Card elevated className="lg:col-span-5 p-6 flex flex-col justify-between">
+          <Card elevated glow={Boolean(featuredLive)} className="lg:col-span-5 p-6 flex flex-col justify-between">
             {liveQuery.isLoading ? (
               <div className="space-y-4">
                 <Skeleton className="h-5 w-32" />
@@ -223,14 +238,14 @@ export default function HomePage() {
                         featuredLive.innings?.[idx];
                       return (
                         <div key={team.shortName} className="flex items-center justify-between">
-                          <div className="flex items-center gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
                             <TeamCrest shortName={team.shortName} size="md" />
-                            <div>
-                              <p className="font-bold text-[var(--text)]">{team.name}</p>
+                            <div className="min-w-0">
+                              <p className="font-bold text-[var(--text)] truncate">{team.name}</p>
                               <p className="text-xs text-[var(--text-muted)]">{team.shortName}</p>
                             </div>
                           </div>
-                          <div className="text-right tabular-nums">
+                          <div className="text-right tabular-nums shrink-0">
                             {inn ? (
                               <>
                                 <p className="text-2xl font-extrabold text-[var(--accent)]">
@@ -246,10 +261,33 @@ export default function HomePage() {
                       );
                     })}
                   </div>
+                  {featuredAnalyticsQuery.data?.winProbability && (
+                    <div className="mt-4 pt-3 border-t border-[var(--border)] space-y-1.5">
+                      <div className="flex justify-between text-[11px] font-bold">
+                        <span className="text-[var(--accent-emerald)]">
+                          {featuredLive.teamA.shortName} {featuredAnalyticsQuery.data.winProbability.teamAPct}%
+                        </span>
+                        <span className="text-[var(--text-muted)] uppercase">Win Prob</span>
+                        <span className="text-[var(--info)]">
+                          {featuredAnalyticsQuery.data.winProbability.teamBPct}% {featuredLive.teamB.shortName}
+                        </span>
+                      </div>
+                      <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg)]">
+                        <div
+                          className="bg-emerald-500 transition-all duration-500"
+                          style={{ width: `${featuredAnalyticsQuery.data.winProbability.teamAPct}%` }}
+                        />
+                        <div
+                          className="bg-sky-500 transition-all duration-500"
+                          style={{ width: `${featuredAnalyticsQuery.data.winProbability.teamBPct}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
                 </div>
-                <div className="mt-6 flex items-center justify-between border-t border-[var(--border)] pt-4">
+                <div className="mt-5 flex items-center justify-between border-t border-[var(--border)] pt-4">
                   <span className="text-xs font-medium text-[var(--accent-emerald)]">
-                    Streaming ball-by-ball updates
+                    Streaming ball-by-ball
                   </span>
                   <Link href={`/matches/${featuredLive.id}`}>
                     <Button size="sm">
@@ -274,7 +312,9 @@ export default function HomePage() {
             <StatTile label="Matches" value={totals.matches.toLocaleString()} accent="lime" />
             <StatTile label="Teams" value={totals.teams.toLocaleString()} />
             <StatTile label="Players" value={totals.players.toLocaleString()} accent="info" />
-            <StatTile label="Deliveries" value={totals.deliveries.toLocaleString()} accent="amber" />
+            <div className="col-span-2 sm:col-span-1">
+              <StatTile label="Deliveries" value={totals.deliveries.toLocaleString()} accent="amber" />
+            </div>
           </section>
         )}
 

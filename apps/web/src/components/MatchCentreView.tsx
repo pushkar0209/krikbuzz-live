@@ -468,10 +468,55 @@ export function MatchCentreView({
     return false;
   };
 
+  const lastBall = recentBalls[0] ?? null;
+  const lastBallLabel = lastBall
+    ? lastBall.isWicket
+      ? "WICKET!"
+      : lastBall.isSix
+      ? "SIX!"
+      : lastBall.isFour
+      ? "FOUR!"
+      : lastBall.wides > 0
+      ? `${lastBall.totalRuns} WD`
+      : lastBall.noballs > 0
+      ? `${lastBall.totalRuns} NB`
+      : lastBall.totalRuns === 0
+      ? "DOT"
+      : `${lastBall.totalRuns} RUN${lastBall.totalRuns > 1 ? "S" : ""}`
+    : null;
+
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-6">
+    <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 space-y-5">
+      {/* Mobile Sticky Live Score Strip */}
+      {isLive && latestInnings && (
+        <div className="sticky top-16 z-30 -mx-4 px-4 py-2 border-b border-[var(--border)] bg-[var(--bg-secondary)]/95 backdrop-blur-md flex items-center justify-between text-xs md:hidden">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="h-2 w-2 rounded-full bg-rose-500 animate-pulse shrink-0" />
+            <span className="font-bold truncate">
+              {latestInnings.battingTeam.shortName} {latestInnings.totalRuns}/{latestInnings.totalWickets}
+            </span>
+            <span className="text-[var(--text-muted)] tabular-nums">({latestInnings.totalOvers})</span>
+          </div>
+          {lastBallLabel && (
+            <Badge
+              variant={
+                lastBall?.isWicket
+                  ? "danger"
+                  : lastBall?.isSix
+                  ? "info"
+                  : lastBall?.isFour
+                  ? "success"
+                  : "default"
+              }
+            >
+              {lastBallLabel}
+            </Badge>
+          )}
+        </div>
+      )}
+
       {/* Broadcast Scoreboard Header */}
-      <Card className="p-5 sm:p-6">
+      <Card glow={isLive} className="p-5 sm:p-6 relative overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <Badge variant="success">{match.competition.shortName}</Badge>
@@ -483,6 +528,24 @@ export function MatchCentreView({
             )}
           </div>
           <div className="flex items-center gap-2">
+            {lastBallLabel && (
+              <motion.span
+                key={lastBall?.seq}
+                initial={{ scale: 0.85, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                className={`hidden sm:inline-flex items-center rounded-xl px-3 py-1 text-xs font-extrabold tracking-wide ${
+                  lastBall?.isWicket
+                    ? "bg-rose-500 text-white"
+                    : lastBall?.isSix
+                    ? "bg-sky-500 text-white"
+                    : lastBall?.isFour
+                    ? "bg-emerald-500 text-white"
+                    : "bg-[var(--surface-elevated)] text-[var(--text)]"
+                }`}
+              >
+                {lastBallLabel}
+              </motion.span>
+            )}
             {isCachedOffline && (
               <Badge variant="warning">
                 <WifiOff className="h-3 w-3" /> Offline Cached Scorecard

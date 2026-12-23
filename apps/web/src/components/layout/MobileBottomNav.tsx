@@ -36,12 +36,15 @@ export function MobileBottomNav() {
               key={item.href}
               href={item.href}
               className={cn(
-                "flex flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors",
+                "relative flex flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors",
                 active
                   ? "text-[var(--accent)]"
                   : "text-[var(--text-muted)] hover:text-[var(--text)]"
               )}
             >
+              {active && (
+                <span className="absolute top-0 h-0.5 w-8 rounded-full bg-[var(--accent)]" />
+              )}
               <Icon className="h-4 w-4" />
               <span>{item.label}</span>
             </Link>

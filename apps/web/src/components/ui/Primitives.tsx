@@ -92,18 +92,21 @@ export function LiveIndicator({ label = "LIVE", active = true }: { label?: strin
 export function Card({
   className,
   elevated = false,
+  glow = false,
   children,
 }: {
   className?: string;
   elevated?: boolean;
+  glow?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <div
       className={cn(
-        "rounded-2xl border transition-colors",
-        elevated ? "bg-[var(--surface-elevated)]" : "bg-[var(--surface)]",
-        "border-[var(--border)]",
+        "rounded-2xl border transition-all duration-200",
+        elevated ? "bg-[var(--surface-elevated)]/95" : "bg-[var(--surface)]/95",
+        "border-[var(--border)] backdrop-blur-sm shadow-sm",
+        glow && "broadcast-glow",
         className
       )}
     >
