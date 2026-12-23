@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { motion } from "framer-motion";
 import { AlertTriangle, Inbox, RefreshCw } from "lucide-react";
 import { cn, getTeamPalette } from "@/lib/utils";
 
@@ -16,32 +17,34 @@ export function Button({
 }) {
   const variants = {
     primary:
-      "bg-[var(--accent)] text-[var(--accent-foreground)] font-semibold hover:brightness-105 shadow-sm",
+      "bg-gradient-to-r from-[var(--accent)] to-[var(--accent-emerald)] text-[var(--accent-foreground)] font-bold hover:brightness-105 shadow-lg shadow-emerald-500/15",
     secondary:
-      "bg-[var(--surface-elevated)] text-[var(--text)] border border-[var(--border)] hover:brightness-110",
+      "bg-[var(--surface-elevated)] text-[var(--text)] border border-[var(--border)] glass-panel hover:border-[var(--accent-cyan)]/40",
     outline:
-      "border border-[var(--border)] text-[var(--text)] bg-transparent hover:bg-[var(--surface-elevated)]",
-    ghost: "text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--surface-elevated)]",
+      "border border-[var(--border)] text-[var(--text)] bg-transparent hover:bg-[var(--surface-elevated)]/70",
+    ghost: "text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--surface-elevated)]/60",
     danger: "bg-rose-500/15 text-rose-400 border border-rose-500/30 hover:bg-rose-500/25",
   };
   const sizes = {
-    sm: "h-8 px-3 text-xs rounded-lg gap-1.5",
+    sm: "h-8 px-3 text-xs rounded-xl gap-1.5",
     md: "h-10 px-4 text-sm rounded-xl gap-2",
-    lg: "h-11 px-5 text-sm rounded-xl gap-2",
+    lg: "h-11 px-5 text-sm rounded-2xl gap-2",
     icon: "h-9 w-9 rounded-xl justify-center",
   };
   return (
-    <button
+    <motion.button
+      whileTap={{ scale: 0.96 }}
+      transition={{ type: "spring", stiffness: 500, damping: 30 }}
       className={cn(
         "inline-flex items-center justify-center font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:pointer-events-none disabled:opacity-50 cursor-pointer",
         variants[variant],
         sizes[size],
         className
       )}
-      {...props}
+      {...(props as Record<string, unknown>)}
     >
       {children}
-    </button>
+    </motion.button>
   );
 }
 
@@ -103,9 +106,9 @@ export function Card({
   return (
     <div
       className={cn(
-        "rounded-2xl border transition-all duration-200",
-        elevated ? "bg-[var(--surface-elevated)]/95" : "bg-[var(--surface)]/95",
-        "border-[var(--border)] backdrop-blur-sm shadow-sm",
+        "rounded-2xl border glass-panel transition-all duration-200",
+        elevated ? "bg-[var(--surface-elevated)]" : "bg-[var(--surface)]",
+        "border-[var(--border)] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)]",
         glow && "broadcast-glow",
         className
       )}

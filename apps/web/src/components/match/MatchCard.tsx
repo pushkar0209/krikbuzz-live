@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { motion } from "framer-motion";
 import { format } from "date-fns";
 import { ArrowUpRight, MapPin } from "lucide-react";
 import { Badge, Card, LiveIndicator, TeamCrest } from "@/components/ui/Primitives";
@@ -32,8 +33,17 @@ export function MatchCard({ match }: { match: MatchCardData }) {
   const innB = match.innings?.find((i) => i.battingTeamId === match.teamB.id) ?? match.innings?.[1];
 
   return (
-    <Link href={`/matches/${match.id}`} className="group block h-full">
-      <Card className="flex h-full flex-col justify-between p-4 sm:p-5 transition-all hover:border-[var(--accent)]/60 hover:bg-[var(--surface-elevated)]/60">
+    <motion.div
+      whileHover={{ y: -2 }}
+      whileTap={{ scale: 0.985 }}
+      transition={{ type: "spring", stiffness: 420, damping: 28 }}
+      className="h-full"
+    >
+      <Link href={`/matches/${match.id}`} className="group block h-full">
+        <Card
+          glow={isLive}
+          className="flex h-full flex-col justify-between p-4 sm:p-5 transition-all hover:border-[var(--accent)]/60 hover:bg-[var(--surface-elevated)]/80"
+        >
         <div>
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 min-w-0">
@@ -118,6 +128,7 @@ export function MatchCard({ match }: { match: MatchCardData }) {
           <ArrowUpRight className="h-4 w-4 shrink-0 text-[var(--text-muted)] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[var(--accent)]" />
         </div>
       </Card>
-    </Link>
+      </Link>
+    </motion.div>
   );
 }
