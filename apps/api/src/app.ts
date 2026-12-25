@@ -4,6 +4,7 @@ import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import { env } from "./config/env.js";
 import { errorHandler } from "./middleware/errorHandler.js";
+import { securityGuard, authRateLimiter, aiRateLimiter } from "./middleware/security.js";
 import healthRoutes from "./routes/health.js";
 import authRoutes from "./routes/auth.js";
 import cricketRoutes from "./routes/cricket.js";
@@ -13,6 +14,8 @@ import matchesRealtimeRoutes from "./routes/matchesRealtime.js";
 import aiRoutes from "./routes/ai.js";
 import adminRoutes from "./routes/admin.js";
 import notificationsRoutes from "./routes/notifications.js";
+import securityRoutes from "./routes/security.js";
+import cloudRoutes from "./routes/cloud.js";
 
 export function createApp() {
   const app = express();
@@ -33,6 +36,7 @@ export function createApp() {
     legacyHeaders: false,
   });
   app.use(limiter);
+  app.use(securityGuard);
 
   // Health
   app.use("/health", healthRoutes);
@@ -40,8 +44,8 @@ export function createApp() {
   app.use("/api/v1/health", healthRoutes);
 
   // Auth (both /api/auth and /api/v1/auth)
-  app.use("/api/auth", authRoutes);
-  app.use("/api/v1/auth", authRoutes);
+  app.use("/api/auth", authRateLimiter, authRoutes);
+  app.use("/api/v1/auth", authRateLimiter, authRoutes);
 
   // Preferences & Personalized
   app.use("/api/preferences", preferencesRoutes);
@@ -49,13 +53,17 @@ export function createApp() {
   app.use("/api/personalized", personalizedRoutes);
   app.use("/api/v1/personalized", personalizedRoutes);
 
-  // AI, Admin, Notifications
-  app.use("/api/ai", aiRoutes);
-  app.use("/api/v1/ai", aiRoutes);
+  // AI, Admin, Notifications, Security, Cloud
+  app.use("/api/ai", aiRateLimiter, aiRoutes);
+  app.use("/api/v1/ai", aiRateLimiter, aiRoutes);
   app.use("/api/admin", adminRoutes);
   app.use("/api/v1/admin", adminRoutes);
   app.use("/api/notifications", notificationsRoutes);
   app.use("/api/v1/notifications", notificationsRoutes);
+  app.use("/api/security", securityRoutes);
+  app.use("/api/v1/security", securityRoutes);
+  app.use("/api/cloud", cloudRoutes);
+  app.use("/api/v1/cloud", cloudRoutes);
 
   // Realtime Match endpoints (balls, predictions, leaderboard, chat, ask, simulate)
   app.use("/api", matchesRealtimeRoutes);

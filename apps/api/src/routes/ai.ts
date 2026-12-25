@@ -1,7 +1,8 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "@krikbuzz/db";
-import { calculateWinProbability } from "@krikbuzz/cricket-engine";
+import { calculateWinProbability, predictMatchML, predictNextOverDL } from "@krikbuzz/cricket-engine";
+import { analyzeCricketNLP } from "../services/nlpService.js";
 import { optionalAuth, type AuthenticatedRequest } from "../middleware/auth.js";
 import { runWithAIFallback, sanitizeUserPrompt } from "../services/aiService.js";
 import { AppError } from "../middleware/errorHandler.js";
@@ -304,8 +305,96 @@ router.post("/rules-tutor", optionalAuth, async (req, res, next) => {
     };
 
     const prompt = `Explain the cricket rule "${cleanTopic}" clearly in 3-4 concise sentences for a fan.`;
-    const ai = await runWithAIFallback(prompt, fallback, 180);
+    const ai = await runWithAIFallback(prompt, fallback, 650);
     res.json({ topic: cleanTopic, explanation: ai.text, provider: ai.provider });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/ai/ml/predict/:matchId
+router.get("/ml/predict/:matchId", async (req, res, next) => {
+  try {
+    const matchId = String(req.params.matchId);
+    const match = await prisma.match.findUnique({
+      where: { id: matchId },
+      include: {
+        teamA: true,
+        teamB: true,
+        innings: {
+          orderBy: { inningsNumber: "asc" },
+          include: {
+            battingTeam: true,
+            deliveries: {
+              orderBy: { matchSeq: "desc" },
+              take: 12,
+              include: { aiCommentary: true },
+            },
+          },
+        },
+      },
+    });
+    if (!match) {
+      throw new AppError(404, "MATCH_NOT_FOUND", "Match not found");
+    }
+
+    const currentInn = match.innings[match.innings.length - 1];
+    const recentDeliveries = currentInn?.deliveries ?? [];
+    const recent12BallsRuns = recentDeliveries.reduce((s, d) => s + d.totalRuns, 0);
+    const recent12BallsWickets = recentDeliveries.filter((d) => d.isWicket).length;
+    const recent12BallsBoundaries = recentDeliveries.filter((d) => d.batterRuns === 4 || d.batterRuns === 6).length;
+    const recent12BallsDots = recentDeliveries.filter((d) => d.totalRuns === 0 && !d.isWicket).length;
+
+    const legalBalls = currentInn ? Math.floor(currentInn.totalOvers) * 6 + Math.round((currentInn.totalOvers % 1) * 10) : 0;
+    const features = {
+      inningsNumber: currentInn?.inningsNumber ?? 1,
+      totalRuns: currentInn?.totalRuns ?? 0,
+      totalWickets: currentInn?.totalWickets ?? 0,
+      legalBalls,
+      oversLimit: match.oversLimit ?? 20,
+      targetRuns: currentInn?.targetRuns ?? null,
+      recent12BallsRuns,
+      recent12BallsWickets,
+      recent12BallsBoundaries,
+      recent12BallsDots,
+    };
+
+    const mlWin = predictMatchML(features);
+    const dlNextOver = predictNextOverDL(features);
+
+    const commentaryFeed = recentDeliveries
+      .slice(0, 5)
+      .map((d) => {
+        const text =
+          d.aiCommentary?.text ??
+          `${d.overNumber}.${d.ballInOver}: ${d.isWicket ? "WICKET!" : `${d.totalRuns} runs`}`;
+        return {
+          ball: `${d.overNumber}.${d.ballInOver}`,
+          text,
+          nlp: analyzeCricketNLP(text),
+        };
+      });
+
+    res.json({
+      matchId: match.id,
+      matchLabel: `${match.teamA.shortName} vs ${match.teamB.shortName}`,
+      battingTeam: currentInn?.battingTeam.shortName ?? match.teamA.shortName,
+      mlWin,
+      dlNextOver,
+      commentaryNlp: commentaryFeed,
+      timestamp: new Date().toISOString(),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/ai/nlp/analyze
+router.post("/nlp/analyze", async (req, res, next) => {
+  try {
+    const { text } = z.object({ text: z.string().min(1).max(1000) }).parse(req.body);
+    const analysis = analyzeCricketNLP(text);
+    res.json({ text, analysis, timestamp: new Date().toISOString() });
   } catch (err) {
     next(err);
   }
