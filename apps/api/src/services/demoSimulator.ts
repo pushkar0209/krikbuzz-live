@@ -635,9 +635,10 @@ export async function simulateSingleBall(matchId = DEMO_MATCH_ID): Promise<{
       );
     }
 
-    // Fire-and-forget async AI commentary generation
+    // Fire-and-forget async AI commentary generation (use LLM for wickets/boundaries to preserve free-tier RPM for user queries)
     void (async () => {
       try {
+        const isHighlight = outcome.isWicket || outcome.batterRuns >= 4;
         const ai = await generateBallCommentaryLine({
           batterName: batter?.name ?? "Batter",
           bowlerName: bowler?.name ?? "Bowler",
@@ -653,6 +654,7 @@ export async function simulateSingleBall(matchId = DEMO_MATCH_ID): Promise<{
           teamShortName: battingTeam.shortName,
           totalRuns: delivery.updatedInn.totalRuns,
           totalWickets: delivery.updatedInn.totalWickets,
+          useLLM: isHighlight,
         });
         await prisma.aICommentary.create({
           data: {

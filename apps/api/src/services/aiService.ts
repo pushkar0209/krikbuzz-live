@@ -43,7 +43,10 @@ async function callGemini(prompt: string, maxTokens = 300): Promise<AIProviderRe
         generationConfig: { maxOutputTokens: maxTokens, temperature: 0.3 },
       }),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      logger.warn({ status: res.status, model: env.GEMINI_MODEL }, "Gemini API returned non-OK status");
+      return null;
+    }
     const json = (await res.json()) as {
       candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
       usageMetadata?: { totalTokenCount?: number };
@@ -85,7 +88,10 @@ async function callGroq(prompt: string, maxTokens = 300): Promise<AIProviderResu
         temperature: 0.3,
       }),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      logger.warn({ status: res.status, model: env.GEMINI_MODEL }, "Gemini API returned non-OK status");
+      return null;
+    }
     const json = (await res.json()) as {
       choices?: Array<{ message?: { content?: string } }>;
       usage?: { total_tokens?: number };
@@ -189,6 +195,7 @@ export async function generateBallCommentaryLine(ctx: {
   teamShortName: string;
   totalRuns: number;
   totalWickets: number;
+  useLLM?: boolean;
 }): Promise<AIProviderResult> {
   const fallback = () => {
     const overStr = `${ctx.overNumber}.${ctx.ballInOver}`;
@@ -212,6 +219,16 @@ export async function generateBallCommentaryLine(ctx: {
     }
     return `${overStr}: ${ctx.batterName} works ${ctx.bowlerName} for ${ctx.batterRuns} run${ctx.batterRuns === 1 ? "" : "s"}. ${ctx.teamShortName} ${ctx.totalRuns}/${ctx.totalWickets}.`;
   };
+
+  if (ctx.useLLM === false) {
+    return {
+      text: fallback(),
+      provider: "grounded-fallback",
+      model: "deterministic-cricket-v1",
+      tokensUsed: 0,
+      latencyMs: 0,
+    };
+  }
 
   const prompt = `Write ONE concise, exciting cricket broadcast commentary line (max 22 words) for this ball. Do not invent any facts beyond what is given:
 Over ${ctx.overNumber}.${ctx.ballInOver}, Bowler: ${ctx.bowlerName}, Batter: ${ctx.batterName}, BatterRuns: ${ctx.batterRuns}, Wides: ${ctx.wides}, NoBalls: ${ctx.noballs}, Wicket: ${ctx.isWicket ? ctx.wicketKind ?? "out" : "No"}, Score: ${ctx.teamShortName} ${ctx.totalRuns}/${ctx.totalWickets}.`;
