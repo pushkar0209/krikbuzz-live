@@ -128,6 +128,16 @@ export default function HomePage() {
     refetchInterval: 10_000,
   });
 
+  const aiPulseQuery = useQuery({
+    queryKey: ["featured-ai-pulse", featuredLive?.id],
+    enabled: Boolean(featuredLive?.id),
+    queryFn: () =>
+      apiFetch<{ summary: string; provider: string }>(
+        `/api/matches/${featuredLive!.id}/ai-summary`
+      ),
+    refetchInterval: 30_000,
+  });
+
   const upcomingMatches = upcomingQuery.data?.matches ?? [];
   const completedMatches = completedQuery.data?.matches ?? [];
   const competitions = compsQuery.data?.competitions ?? [];
@@ -316,6 +326,27 @@ export default function HomePage() {
               <StatTile label="Deliveries" value={totals.deliveries.toLocaleString()} accent="amber" />
             </div>
           </section>
+        )}
+
+        {/* Live AI Match Pulse */}
+        {aiPulseQuery.data?.summary && (
+          <Card className="p-4 sm:p-5 border-[var(--info)]/30 bg-gradient-to-r from-sky-500/10 via-transparent to-emerald-500/10 flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1 max-w-3xl">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-[var(--info)]" />
+                <span className="text-xs font-extrabold uppercase tracking-wider text-[var(--info)]">
+                  Live AI Match Pulse
+                </span>
+                <Badge variant="info">{aiPulseQuery.data.provider}</Badge>
+              </div>
+              <p className="text-sm text-[var(--text)]">{aiPulseQuery.data.summary}</p>
+            </div>
+            <Link href="/ai">
+              <Button size="sm" variant="secondary">
+                Open AI Studio <ArrowRight className="h-3.5 w-3.5" />
+              </Button>
+            </Link>
+          </Card>
         )}
 
         {/* Personalized Feed (Logged-in fans) */}

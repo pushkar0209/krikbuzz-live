@@ -189,6 +189,7 @@ export function MatchCentreView({
   // Advanced Cricket Analytics, Poll & Commentary Filter
   const [analytics, setAnalytics] = useState<MatchAnalytics | null>(null);
   const [winnerPoll, setWinnerPoll] = useState<WinnerPoll | null>(null);
+  const [aiPulse, setAiPulse] = useState<{ summary: string; provider: string; model: string } | null>(null);
   const [commFilter, setCommFilter] = useState<"ALL" | "WICKETS" | "BOUNDARIES" | "SIXES" | "EXTRAS">("ALL");
 
   const isLive = match?.status === "LIVE" || matchId === "demo" || matchId === "demo-2";
@@ -237,6 +238,9 @@ export function MatchCentreView({
       .catch(() => {});
     apiFetch<WinnerPoll>(`/api/matches/${matchId}/winner-prediction`, { token: accessToken })
       .then(setWinnerPoll)
+      .catch(() => {});
+    apiFetch<{ summary: string; provider: string; model: string }>(`/api/matches/${matchId}/ai-summary`)
+      .then(setAiPulse)
       .catch(() => {});
   };
 
@@ -805,6 +809,30 @@ export function MatchCentreView({
       {/* Main Content + Ask the Match Sidebar */}
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2 space-y-6">
+          {tab === "overview" && aiPulse && (
+            <Card className="p-4 border-[var(--info)]/30 bg-gradient-to-r from-sky-500/10 via-transparent to-emerald-500/10">
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="h-4 w-4 text-[var(--info)]" />
+                    <span className="text-xs font-extrabold uppercase tracking-wider text-[var(--info)]">
+                      AI Match Pulse
+                    </span>
+                    <Badge variant="info">{aiPulse.provider}</Badge>
+                  </div>
+                  <p className="text-sm text-[var(--text)]">{aiPulse.summary}</p>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={loadAnalyticsAndPoll}
+                  aria-label="Refresh AI pulse"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            </Card>
+          )}
           {(tab === "overview" || tab === "scorecard") && (
             <div className="space-y-4">
               {match.innings.length > 1 && (

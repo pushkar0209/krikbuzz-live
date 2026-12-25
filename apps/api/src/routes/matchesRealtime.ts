@@ -620,6 +620,23 @@ router.post("/matches/:id/ask", optionalAuth, async (req: AuthenticatedRequest, 
   }
 });
 
+// GET /api/matches/:id/ai-summary
+router.get("/matches/:id/ai-summary", async (req, res, next) => {
+  try {
+    const matchId = String(req.params.id);
+    const result = await askMatchGrounded(matchId, "Give a concise 2-sentence tactical match pulse and key performer summary.");
+    res.json({
+      matchId,
+      summary: result.answer,
+      provider: result.provider,
+      model: result.model,
+      grounded: result.grounded,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // POST /api/matches/:id/simulate (Admin-only)
 const simulateSchema = z.object({
   action: z.enum(["step", "pause", "resume", "reset", "deterministic"]).default("step"),
