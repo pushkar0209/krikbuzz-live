@@ -209,7 +209,7 @@ export function MatchCentreView({
       if (res.match.innings.length > 0) {
         const latestInn = res.match.innings[res.match.innings.length - 1];
         setPredInnings(latestInn.inningsNumber);
-        setPredOver(Math.floor(latestInn.totalOvers) + 1);
+        setPredOver(Math.min(res.match.oversLimit ?? 20, Math.floor(latestInn.totalOvers) + 2));
       }
     } catch (err) {
       const cached = localStorage.getItem(`kb_cached_match_${matchId}`);
