@@ -1,11 +1,234 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "@krikbuzz/db";
+import { calculateWinProbability } from "@krikbuzz/cricket-engine";
 import { optionalAuth, type AuthenticatedRequest } from "../middleware/auth.js";
 import { runWithAIFallback, sanitizeUserPrompt } from "../services/aiService.js";
 import { AppError } from "../middleware/errorHandler.js";
 
 const router = Router();
+
+// POST /api/ai/copilot — Multi-turn DB-grounded Cricket AI Copilot
+router.post("/copilot", optionalAuth, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const input = z
+      .object({
+        message: z.string().trim().min(2).max(600),
+        matchId: z.string().default("demo"),
+        history: z
+          .array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().max(1000) }))
+          .max(10)
+          .default([]),
+      })
+      .parse(req.body);
+
+    let cleanMsg: string;
+    try {
+      cleanMsg = sanitizeUserPrompt(input.message);
+    } catch {
+      throw new AppError(400, "INVALID_PROMPT", "Invalid prompt");
+    }
+
+    const citations: string[] = [];
+    const contextParts: Record<string, unknown> = {};
+
+    // 1. Live / Selected Match Context
+    const match = await prisma.match.findUnique({
+      where: { id: input.matchId },
+      include: {
+        teamA: { select: { name: true, shortName: true } },
+        teamB: { select: { name: true, shortName: true } },
+        competition: { select: { name: true } },
+        innings: {
+          orderBy: { inningsNumber: "asc" },
+          include: {
+            battingTeam: { select: { shortName: true } },
+            battingCards: { orderBy: { runs: "desc" }, take: 5, include: { player: { select: { name: true } } } },
+            bowlingCards: { orderBy: [{ wickets: "desc" }, { runsConceded: "asc" }], take: 5, include: { player: { select: { name: true } } } },
+          },
+        },
+      },
+    });
+
+    if (match) {
+      citations.push(`Match: ${match.teamA.shortName} vs ${match.teamB.shortName}`);
+      const latestInn = match.innings[match.innings.length - 1];
+      const winProb = latestInn
+        ? calculateWinProbability({
+            inningsNumber: latestInn.inningsNumber,
+            totalRuns: latestInn.totalRuns,
+            totalWickets: latestInn.totalWickets,
+            legalBalls: Math.floor(latestInn.totalOvers) * 6 + Math.round((latestInn.totalOvers % 1) * 10),
+            oversLimit: match.oversLimit,
+            targetRuns: latestInn.targetRuns,
+          })
+        : null;
+      contextParts.match = {
+        teams: `${match.teamA.name} vs ${match.teamB.name}`,
+        status: match.status,
+        innings: match.innings.map((i) => ({
+          team: i.battingTeam.shortName,
+          score: `${i.totalRuns}/${i.totalWickets}`,
+          overs: i.totalOvers,
+          target: i.targetRuns,
+          topBatters: i.battingCards.map((b) => `${b.player.name} ${b.runs}(${b.balls})`),
+          topBowlers: i.bowlingCards.map((bw) => `${bw.player.name} ${bw.wickets}/${bw.runsConceded}`),
+        })),
+        winProbability: winProb,
+      };
+    }
+
+    // 2. Search matching players/teams mentioned in message
+    const words = cleanMsg.split(/\s+/).filter((w) => w.length >= 4).slice(0, 6);
+    if (words.length > 0) {
+      const matchedPlayers = await prisma.player.findMany({
+        where: { OR: words.map((w) => ({ name: { contains: w, mode: "insensitive" } })) },
+        take: 3,
+        include: { stats: true },
+      });
+      if (matchedPlayers.length > 0) {
+        citations.push(`Players: ${matchedPlayers.map((p) => p.name).join(", ")}`);
+        contextParts.players = matchedPlayers.map((p) => ({
+          name: p.name,
+          stats: p.stats.map((s) => ({
+            format: s.format,
+            matches: s.matches,
+            runs: s.runs,
+            sr: s.strikeRate,
+            wickets: s.wickets,
+            econ: s.economyRate,
+          })),
+        }));
+      }
+
+      const matchedTeams = await prisma.team.findMany({
+        where: { OR: words.map((w) => ({ name: { contains: w, mode: "insensitive" } })) },
+        take: 2,
+        include: { stats: true },
+      });
+      if (matchedTeams.length > 0) {
+        citations.push(`Teams: ${matchedTeams.map((t) => t.shortName).join(", ")}`);
+        contextParts.teams = matchedTeams.map((t) => ({ name: t.name, stats: t.stats }));
+      }
+    }
+
+    const historyText = input.history
+      .map((h) => `${h.role === "user" ? "Fan" : "Copilot"}: ${h.content}`)
+      .join("\n");
+
+    const prompt = `You are Krikbuzz Live AI Copilot, an elite cricket analyst.
+Use ONLY the verified database context below for all statistics. Never invent numbers. Be concise, insightful, and tactical (max 120 words).
+
+VERIFIED_DATABASE_CONTEXT:
+${JSON.stringify(contextParts)}
+
+CONVERSATION_HISTORY:
+${historyText || "None"}
+
+USER_QUESTION: ${cleanMsg}`;
+
+    const fallback = () => {
+      if (match) {
+        const inn = match.innings[match.innings.length - 1];
+        return `${match.teamA.name} vs ${match.teamB.name} (${match.status}): ${inn ? `${inn.battingTeam.shortName} ${inn.totalRuns}/${inn.totalWickets} (${inn.totalOvers} ov)` : "In progress"}.`;
+      }
+      return "Ask me about any live match, player career stats, team records, or cricket tactics.";
+    };
+
+    const ai = await runWithAIFallback(prompt, fallback, 320);
+
+    await prisma.aIInteraction
+      .create({
+        data: {
+          userId: req.user?.sub ?? null,
+          matchId: match?.id ?? null,
+          mode: "copilot",
+          question: cleanMsg,
+          answer: ai.text,
+          groundedData: contextParts as object,
+          provider: ai.provider,
+          model: ai.model,
+          tokensUsed: ai.tokensUsed,
+          latencyMs: ai.latencyMs,
+        },
+      })
+      .catch(() => {});
+
+    res.json({
+      answer: ai.text,
+      provider: ai.provider,
+      model: ai.model,
+      citations,
+      grounded: true,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/ai/tactical-brief/:matchId — Live AI Tactical Brief & Over Suggestion
+router.get("/tactical-brief/:matchId", async (req, res, next) => {
+  try {
+    const matchId = String(req.params.matchId);
+    const match = await prisma.match.findUnique({
+      where: { id: matchId },
+      include: {
+        teamA: { select: { name: true, shortName: true } },
+        teamB: { select: { name: true, shortName: true } },
+        innings: {
+          orderBy: { inningsNumber: "asc" },
+          include: {
+            battingTeam: { select: { shortName: true } },
+            battingCards: { orderBy: { runs: "desc" }, take: 3, include: { player: { select: { name: true } } } },
+            bowlingCards: { orderBy: [{ wickets: "desc" }, { runsConceded: "asc" }], take: 3, include: { player: { select: { name: true } } } },
+          },
+        },
+      },
+    });
+    if (!match) throw new AppError(404, "MATCH_NOT_FOUND", "Match not found");
+
+    const latestInn = match.innings[match.innings.length - 1];
+    const legalBalls = latestInn
+      ? Math.floor(latestInn.totalOvers) * 6 + Math.round((latestInn.totalOvers % 1) * 10)
+      : 0;
+    const winProb = latestInn
+      ? calculateWinProbability({
+          inningsNumber: latestInn.inningsNumber,
+          totalRuns: latestInn.totalRuns,
+          totalWickets: latestInn.totalWickets,
+          legalBalls,
+          oversLimit: match.oversLimit,
+          targetRuns: latestInn.targetRuns,
+        })
+      : { teamAPct: 50, teamBPct: 50, projectedScore: null, parScore: null };
+
+    const facts = {
+      match: `${match.teamA.shortName} vs ${match.teamB.shortName}`,
+      score: latestInn ? `${latestInn.battingTeam.shortName} ${latestInn.totalRuns}/${latestInn.totalWickets} (${latestInn.totalOvers} ov)` : "N/A",
+      target: latestInn?.targetRuns ?? null,
+      winProbability: winProb,
+      topBatters: latestInn?.battingCards.map((b) => `${b.player.name} ${b.runs}(${b.balls})`) ?? [],
+      topBowlers: latestInn?.bowlingCards.map((bw) => `${bw.player.name} ${bw.wickets}/${bw.runsConceded}`) ?? [],
+    };
+
+    const prompt = `Provide a crisp 3-bullet cricket tactical brief (Momentum, Batting Plan, Bowling Plan) based ONLY on these verified facts (max 90 words):
+${JSON.stringify(facts)}`;
+
+    const fallback = () =>
+      `• Momentum: ${facts.score} (${match.teamA.shortName} ${winProb.teamAPct}% / ${match.teamB.shortName} ${winProb.teamBPct}%).\n• Batting Plan: Rotate strike and target boundary balls.\n• Bowling Plan: Attack the stumps and vary pace.`;
+
+    const ai = await runWithAIFallback(prompt, fallback, 200);
+    res.json({
+      matchId,
+      brief: ai.text,
+      winProbability: winProb,
+      provider: ai.provider,
+      model: ai.model,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
 
 // POST /api/ai/compare-players
 router.post("/compare-players", optionalAuth, async (req: AuthenticatedRequest, res, next) => {
