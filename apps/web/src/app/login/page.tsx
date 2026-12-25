@@ -30,8 +30,19 @@ export default function LoginPage() {
   const {
     register,
     handleSubmit,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({ resolver: zodResolver(schema) });
+
+  const fillDemo = (role: "fan" | "admin") => {
+    if (role === "admin") {
+      setValue("emailOrUsername", "admin@krikbuzz.live");
+      setValue("password", "AdminPassword123!");
+    } else {
+      setValue("emailOrUsername", "fan@krikbuzz.live");
+      setValue("password", "FanPassword123!");
+    }
+  };
 
   const onSubmit = async (values: FormValues) => {
     setServerErr(null);
@@ -115,6 +126,20 @@ export default function LoginPage() {
               {isSubmitting ? "Signing in..." : "Sign in"}
             </Button>
           </form>
+
+          <div className="border-t border-[var(--border)] pt-4 space-y-2.5">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-center text-[var(--text-muted)]">
+              Quick Demo Access
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => fillDemo("fan")}>
+                Fill Fan Demo
+              </Button>
+              <Button type="button" variant="outline" size="sm" onClick={() => fillDemo("admin")}>
+                Fill Admin Demo
+              </Button>
+            </div>
+          </div>
 
           <p className="text-center text-xs text-[var(--text-muted)]">
             New to Krikbuzz Live?{" "}

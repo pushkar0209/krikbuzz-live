@@ -15,6 +15,7 @@ import {
   RefreshCw,
   Lock,
   Flag,
+  Share2,
 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { apiFetch, ApiError } from "@/lib/api";
@@ -469,6 +470,30 @@ export function MatchCentreView({
   };
 
   const lastBall = recentBalls[0] ?? null;
+  const currentOverNum = latestInnings ? Math.floor(latestInnings.totalOvers) : 0;
+  const thisOverBalls = balls.filter(
+    (b) =>
+      latestInnings &&
+      b.inningsNumber === latestInnings.inningsNumber &&
+      b.overNumber === currentOverNum
+  );
+  const notOutBatters = (latestInnings?.battingCards ?? []).filter((b) => b.isNotOut).slice(0, 2);
+  const currentBowlerCard = lastBall
+    ? (latestInnings?.bowlingCards ?? []).find((bw) => bw.player.name === lastBall.bowler) ??
+      latestInnings?.bowlingCards?.[latestInnings.bowlingCards.length - 1]
+    : latestInnings?.bowlingCards?.[latestInnings.bowlingCards.length - 1];
+
+  const shareMatch = async () => {
+    const url = typeof window !== "undefined" ? window.location.href : "";
+    const title = `${match.teamA.shortName} vs ${match.teamB.shortName} — Krikbuzz Live`;
+    if (typeof navigator !== "undefined" && navigator.share) {
+      await navigator.share({ title, url }).catch(() => {});
+    } else if (typeof navigator !== "undefined" && navigator.clipboard) {
+      await navigator.clipboard.writeText(url).catch(() => {});
+      toast({ type: "success", title: "Match link copied", message: "Ready to share with friends." });
+    }
+  };
+
   const lastBallLabel = lastBall
     ? lastBall.isWicket
       ? "WICKET!"
@@ -560,6 +585,14 @@ export function MatchCentreView({
             <Button
               variant="outline"
               size="icon"
+              onClick={shareMatch}
+              aria-label="Share match"
+            >
+              <Share2 className="h-4 w-4" />
+            </Button>
+            <Button
+              variant="outline"
+              size="icon"
               onClick={loadMatch}
               aria-label="Refresh match"
             >
@@ -646,6 +679,79 @@ export function MatchCentreView({
             </div>
           )}
         </div>
+
+        {/* On-Crease Batters, Current Bowler & This Over Strip (Cricbuzz/CREX style) */}
+        {isLive && (notOutBatters.length > 0 || currentBowlerCard) && (
+          <div className="mt-4 pt-3 border-t border-[var(--border)] grid gap-3 sm:grid-cols-2 text-xs">
+            <div className="space-y-1.5">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                At the Crease
+              </p>
+              <div className="flex flex-wrap gap-3">
+                {notOutBatters.map((bat) => {
+                  const isStriker = lastBall?.batter === bat.player.name;
+                  return (
+                    <Link
+                      key={bat.id}
+                      href={`/players/${bat.player.id}`}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 hover:border-[var(--accent)]"
+                    >
+                      <span className="font-bold text-[var(--text)]">
+                        {bat.player.name}{isStriker ? "*" : ""}
+                      </span>
+                      <span className="tabular-nums font-extrabold text-[var(--accent)]">
+                        {bat.runs}
+                      </span>
+                      <span className="tabular-nums text-[var(--text-muted)]">({bat.balls})</span>
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1.5 sm:text-right">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                Bowling • This Over ({currentOverNum + 1})
+              </p>
+              <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                {currentBowlerCard && (
+                  <Link
+                    href={`/players/${currentBowlerCard.player.id}`}
+                    className="font-semibold text-[var(--text)] hover:text-[var(--accent)]"
+                  >
+                    {currentBowlerCard.player.name}{" "}
+                    <span className="tabular-nums text-[var(--accent-emerald)]">
+                      {currentBowlerCard.wickets}/{currentBowlerCard.runsConceded}
+                    </span>{" "}
+                    <span className="tabular-nums text-[var(--text-muted)]">
+                      ({currentBowlerCard.overs})
+                    </span>
+                  </Link>
+                )}
+                {thisOverBalls.length > 0 && (
+                  <div className="flex items-center gap-1">
+                    {thisOverBalls.map((b) => (
+                      <span
+                        key={b.seq}
+                        className={`inline-flex h-5 min-w-5 items-center justify-center rounded px-1 text-[10px] font-extrabold tabular-nums ${
+                          b.isWicket
+                            ? "bg-rose-500 text-white"
+                            : b.isSix
+                            ? "bg-sky-500 text-white"
+                            : b.isFour
+                            ? "bg-emerald-500 text-white"
+                            : "bg-[var(--surface-elevated)] text-[var(--text)]"
+                        }`}
+                      >
+                        {b.isWicket ? "W" : b.wides > 0 ? `${b.totalRuns}wd` : b.noballs > 0 ? `${b.totalRuns}nb` : b.totalRuns}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Live Win Probability Bar (CREX / ESPNcricinfo style) */}
         {analytics && (
