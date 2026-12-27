@@ -212,16 +212,16 @@ export function Navbar() {
                 </button>
               </div>
             ) : (
-              <div className="hidden sm:flex items-center gap-1.5">
+              <div className="hidden sm:flex items-center gap-2">
                 <Link
-                  href="/login"
-                  className="inline-flex h-9 items-center rounded-xl border border-[var(--border)] px-3 text-xs font-semibold hover:bg-[var(--surface-elevated)]"
+                  href={pathname && !["/login", "/signup", "/register"].includes(pathname) ? `/login?next=${encodeURIComponent(pathname)}` : "/login"}
+                  className="inline-flex h-9 items-center rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 text-xs font-semibold transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--accent)] hover:text-[var(--accent)] hover:bg-[var(--surface-elevated)]"
                 >
-                  Log in
+                  Sign in
                 </Link>
                 <Link
-                  href="/signup"
-                  className="inline-flex h-9 items-center rounded-xl bg-[var(--accent)] px-3 text-xs font-bold text-[var(--accent-foreground)] hover:brightness-105"
+                  href={pathname && !["/login", "/signup", "/register"].includes(pathname) ? `/signup?next=${encodeURIComponent(pathname)}` : "/signup"}
+                  className="inline-flex h-9 items-center rounded-xl bg-[var(--accent)] px-3.5 text-xs font-bold text-[var(--accent-foreground)] transition-all duration-200 hover:-translate-y-0.5 hover:brightness-110 hover:shadow-md hover:shadow-[var(--accent)]/25"
                 >
                   Sign up
                 </Link>
@@ -293,16 +293,16 @@ export function Navbar() {
               ) : (
                 <>
                   <Link
-                    href="/login"
+                    href={pathname && !["/login", "/signup", "/register"].includes(pathname) ? `/login?next=${encodeURIComponent(pathname)}` : "/login"}
                     onClick={() => setMobileMenuOpen(false)}
-                    className="flex-1 rounded-xl border border-[var(--border)] py-2 text-center text-xs font-semibold"
+                    className="flex-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2 text-center text-xs font-semibold transition-all duration-200 hover:border-[var(--accent)] hover:text-[var(--accent)]"
                   >
-                    Log in
+                    Sign in
                   </Link>
                   <Link
-                    href="/signup"
+                    href={pathname && !["/login", "/signup", "/register"].includes(pathname) ? `/signup?next=${encodeURIComponent(pathname)}` : "/signup"}
                     onClick={() => setMobileMenuOpen(false)}
-                    className="flex-1 rounded-xl bg-[var(--accent)] py-2 text-center text-xs font-bold text-[var(--accent-foreground)]"
+                    className="flex-1 rounded-xl bg-[var(--accent)] py-2 text-center text-xs font-bold text-[var(--accent-foreground)] transition-all duration-200 hover:brightness-110"
                   >
                     Sign up
                   </Link>
